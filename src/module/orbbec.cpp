@@ -209,7 +209,6 @@ std::unordered_map<std::string, ObResourceConfig>& config_by_serial() {
 // GLOBALS END
 
 // HELPERS BEGIN
-// The color/depth formats set in the resource config, or nullopt when the model defaults apply.
 std::optional<DeviceFormat> configuredDeviceFormat(std::string const& serial_number) {
     std::lock_guard<std::mutex> lock(config_by_serial_mu());
     auto search = config_by_serial().find(serial_number);
@@ -1654,8 +1653,6 @@ vsdk::Camera::point_cloud Orbbec::get_point_cloud(std::string mime_type, const v
         std::shared_ptr<ob::Frame> color = fs->getFrame(OB_FRAME_COLOR);
         std::shared_ptr<ob::Frame> depth = fs->getFrame(OB_FRAME_DEPTH);
 
-        // Validate against the configured formats, as get_images does. Passing nullopt here checked
-        // against the model defaults, so a config with color format RGB always failed (APP-16599).
         std::optional<DeviceFormat> const device_format_opt = configuredDeviceFormat(serial_number);
         validateColorFrame(color, device_format_opt, *model_config_);
         validateDepthFrame(depth, device_format_opt, *model_config_);
