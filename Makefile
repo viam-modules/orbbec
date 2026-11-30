@@ -64,10 +64,6 @@ orbbec-test-bin:
 
 # Both the commands below need to source/activate the venv in the same line as the
 # conan call because every line of a Makefile runs in a subshell
-#
-# The 2.31 cloud build images compile libcurl from source, which needs m4 and pkgconf.
-# conancenter has no linux armv8 binaries for them, so viamconan carries ones built for
-# glibc 2.31, as it does for b2.
 conan-pkg:
 ifeq ($(OS),Windows_NT)
 # no first run on windows, remove it from meta.json
