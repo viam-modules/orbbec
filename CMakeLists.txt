@@ -29,6 +29,9 @@ add_executable(orbbec-module
     src/viam/orbbec/device_properties.cpp
     src/viam/orbbec/discovery.cpp
     src/viam/orbbec/encoding.cpp
+    src/viam/orbbec/model_config.cpp
+    src/viam/orbbec/ob_device.cpp
+    src/viam/orbbec/resource_config.cpp
     src/viam/orbbec/orbbec_firmware.cpp
     src/viam/orbbec/orbbec_windows_registry.cpp
 )

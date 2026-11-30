@@ -2,96 +2,21 @@
 
 #include <viam/orbbec/constants.hpp>
 #include <viam/orbbec/device_properties.hpp>
+#include <viam/orbbec/model_config.hpp>
+#include <viam/orbbec/ob_device.hpp>
+#include <viam/orbbec/resource_config.hpp>
 
-#include <viam/sdk/common/pose.hpp>
 #include <viam/sdk/components/camera.hpp>
 #include <viam/sdk/config/resource.hpp>
 #include <viam/sdk/spatialmath/geometry.hpp>
 
-#include <libobsensor/ObSensor.hpp>
-
+#include <memory>
+#include <mutex>
 #include <optional>
-#include <set>
-#include <unordered_set>
+#include <string>
+#include <vector>
 
 namespace orbbec {
-
-// The native config struct for orbbec resources.
-struct ObResourceConfig {
-    std::string resource_name;
-    std::string serial_number;
-    std::optional<DeviceResolution> device_resolution;
-    std::optional<DeviceFormat> device_format;
-
-    explicit ObResourceConfig(std::string const& serial_number,
-                              std::string const& resource_name,
-                              std::optional<DeviceResolution> device_resolution,
-                              std::optional<DeviceFormat> device_format)
-        : serial_number(serial_number), resource_name(resource_name), device_resolution(device_resolution), device_format(device_format) {}
-    std::string to_string() const {
-        std::ostringstream os;
-        os << "(resource_name=" << resource_name << ", serial_number=" << serial_number;
-        if (device_resolution.has_value()) {
-            os << ", device_resolution=" << device_resolution->to_string();
-        } else {
-            os << ", device_resolution=nullopt";
-        }
-        if (device_format.has_value()) {
-            os << ", device_format=" << device_format->to_string();
-        } else {
-            os << ", device_format=nullopt";
-        }
-        os << ")";
-        return os.str();
-    }
-};
-
-struct OrbbecModelConfig {
-    std::unordered_set<std::string> model_names;  // "Astra 2" or "Gemini 335Le"
-    std::string viam_model_suffix;                // "astra2" or "gemini_335le"
-    Resolution default_color_resolution;
-    Resolution default_depth_resolution;
-    std::optional<std::string> firmware_url;
-    std::string min_firmware_version;
-    std::map<Resolution, std::set<Resolution, std::greater<Resolution>>, std::greater<Resolution>> color_to_depth_supported_resolutions;
-    std::unordered_set<std::string> supported_color_formats;
-    std::unordered_set<std::string> supported_depth_formats;
-    std::string default_color_format;
-    std::string default_depth_format;
-
-    // Bounding box of the camera body, and the pose of that box's center. The pose is expressed
-    // in the color sensor's optical frame, since that is the frame this module reports all of its
-    // data in: get_properties returns the RGB intrinsics and the point cloud is depth-to-color
-    // aligned. The color sensor is not centered on the body, so the box center is offset from it.
-    viam::sdk::box body_box;
-    viam::sdk::pose body_box_pose;
-
-    // Get config for a device name
-    static std::optional<OrbbecModelConfig> forDevice(const std::string& device_name);
-
-    // Check if a device name is supported
-    static bool isSupported(const std::string& device_name);
-};
-
-struct ViamOBDevice {
-    ~ViamOBDevice() {
-        std::cout << "deleting ViamOBDevice " << serialNumber << "\n";
-    }
-    std::string serialNumber{};
-    std::shared_ptr<ob::Device> device{};
-    bool started{};
-    std::shared_ptr<ob::Pipeline> pipe{};
-    std::shared_ptr<ob::PointCloudFilter> pointCloudFilter{};
-    std::shared_ptr<ob::Align> align{};
-    std::shared_ptr<ob::Config> config{};
-    std::vector<std::shared_ptr<ob::Filter>> postProcessDepthFilters{};
-    bool applyEnabledPostProcessDepthFilters{};
-    bool dumpPCLFiles{};
-    uint64_t lastTimestampLogTime{};
-};
-
-void startOrbbecSDK(ob::Context& ctx);
-void printDeviceInfo(const std::shared_ptr<ob::DeviceInfo> info);
 
 // viam-server rebuilds the resource on a config change rather than calling a reconfigure method,
 // so everything a reconfigure would have done lives in the constructor and destructor. The SDK

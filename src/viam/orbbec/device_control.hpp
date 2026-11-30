@@ -6,6 +6,8 @@
 
 #include <viam/orbbec/orbbec.hpp>
 
+#include <libobsensor/ObSensor.hpp>
+
 namespace device_control {
 
 template <typename T, typename ProtoT, typename DeviceT>
