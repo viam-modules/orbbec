@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "orbbec.hpp"
-#include "device_control.hpp"
-#include "encoding.hpp"
-#include "orbbec_firmware.hpp"
-#include "orbbec_windows_registry.hpp"
+#include <viam/orbbec/device_control.hpp>
+#include <viam/orbbec/encoding.hpp>
+#include <viam/orbbec/orbbec.hpp>
+#include <viam/orbbec/orbbec_firmware.hpp>
+#include <viam/orbbec/orbbec_windows_registry.hpp>
 
 #include <chrono>
 #include <cstdint>

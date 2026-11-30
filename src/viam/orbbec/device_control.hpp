@@ -4,7 +4,7 @@
 
 #include <viam/sdk/common/proto_value.hpp>
 
-#include "orbbec.hpp"
+#include <viam/orbbec/orbbec.hpp>
 
 namespace device_control {
 

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "orbbec_firmware.hpp"
-#include "orbbec.hpp"
+#include <viam/orbbec/orbbec.hpp>
+#include <viam/orbbec/orbbec_firmware.hpp>
 
 #include <curl/curl.h>
 #include <zip.h>

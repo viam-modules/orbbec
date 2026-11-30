@@ -1,4 +1,4 @@
-#include "encoding.hpp"
+#include <viam/orbbec/encoding.hpp>
 #include <viam/sdk/components/camera.hpp>
 namespace orbbec {
 namespace encoding {
