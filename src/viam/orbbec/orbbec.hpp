@@ -1,4 +1,8 @@
 #pragma once
+
+#include <viam/orbbec/constants.hpp>
+#include <viam/orbbec/device_properties.hpp>
+
 #include <viam/sdk/common/pose.hpp>
 #include <viam/sdk/components/camera.hpp>
 #include <viam/sdk/config/resource.hpp>
@@ -11,72 +15,6 @@
 #include <unordered_set>
 
 namespace orbbec {
-
-// Attribute key constants shared across translation units
-inline const std::string kAttrSerialNumber = "serial_number";
-inline const std::string kAttrSensors = "sensors";
-inline const std::string kAttrWidth = "width";
-inline const std::string kAttrHeight = "height";
-inline const std::string kAttrFormat = "format";
-
-// Source name constants
-inline const std::string kColorSourceName = "color";
-inline const std::string kDepthSourceName = "depth";
-
-struct Resolution {
-    uint32_t width{};
-    uint32_t height{};
-
-    bool operator>(const Resolution& other) const {
-        return (width > other.width) || (width == other.width && height > other.height);
-    }
-
-    std::string to_string() const {
-        std::ostringstream os;
-        os << "(" << width << "x" << height << ")";
-        return os.str();
-    }
-};
-
-struct DeviceResolution {
-    std::optional<Resolution> color_resolution{};
-    std::optional<Resolution> depth_resolution{};
-
-    std::string to_string() const {
-        std::ostringstream os;
-        os << "DeviceResolution(";
-        if (color_resolution.has_value())
-            os << "color_resolution=" << color_resolution->width << "x" << color_resolution->height;
-        else
-            os << "color_resolution=nullopt";
-        if (depth_resolution.has_value())
-            os << ", depth_resolution=" << depth_resolution->width << "x" << depth_resolution->height;
-        else
-            os << ", depth_resolution=nullopt";
-        os << ")";
-        return os.str();
-    }
-};
-
-struct DeviceFormat {
-    std::optional<std::string> color_format{};
-    std::optional<std::string> depth_format{};
-
-    std::string to_string() const {
-        std::ostringstream os;
-        os << "(";
-        if (color_format.has_value())
-            os << "color_format=" << *color_format;
-        else
-            os << "color_format=nullopt";
-        if (depth_format.has_value())
-            os << ", depth_format=" << *depth_format;
-        else
-            os << ", depth_format=nullopt";
-        os << ")";
-        return os.str();
-    }
-};
 
 // The native config struct for orbbec resources.
 struct ObResourceConfig {

@@ -26,6 +26,7 @@ add_executable(orbbec-cli src/cli/main.cpp)
 add_executable(orbbec-module
     src/viam/orbbec/main.cpp
     src/viam/orbbec/orbbec.cpp
+    src/viam/orbbec/device_properties.cpp
     src/viam/orbbec/discovery.cpp
     src/viam/orbbec/encoding.cpp
     src/viam/orbbec/orbbec_firmware.cpp
