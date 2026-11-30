@@ -65,9 +65,9 @@ orbbec-test-bin:
 # Both the commands below need to source/activate the venv in the same line as the
 # conan call because every line of a Makefile runs in a subshell
 #
-# m4 and pkgconf build from source because conancenter's binaries need a newer glibc than the
-# 2.31 cloud build images, where libcurl compiles from source. b2 comes from viamconan, which
-# carries one built for glibc 2.31.
+# m4, pkgconf and b2 come from viamconan, which carries binaries built for glibc 2.31.
+# conancenter's need a newer glibc than the 2.31 cloud build images, where libcurl compiles
+# from source.
 conan-pkg:
 ifeq ($(OS),Windows_NT)
 # no first run on windows, remove it from meta.json
@@ -80,9 +80,7 @@ else
 	-o:a "viam-cpp-sdk/*:shared=False" \
 	-s:a build_type=Release \
 	-s:a compiler.cppstd=20 \
-	--build=missing \
-	--build="m4/*" \
-	--build="pkgconf/*"
+	--build=missing
 endif
 
 module.tar.gz: conan-pkg meta.json
