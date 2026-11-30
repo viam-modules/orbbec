@@ -47,8 +47,8 @@ namespace orbbec {
 
 namespace vsdk = ::viam::sdk;
 
-vsdk::Model Orbbec::model_astra2("viam", "orbbec", "astra2");
-vsdk::Model Orbbec::model_gemini_335le("viam", "orbbec", "gemini_335le");
+const vsdk::Model Orbbec::model_astra2("viam", "orbbec", "astra2");
+const vsdk::Model Orbbec::model_gemini_335le("viam", "orbbec", "gemini_335le");
 
 // CONSTANTS BEGIN
 

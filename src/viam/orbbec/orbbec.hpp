@@ -35,8 +35,8 @@ class Orbbec final : public viam::sdk::Camera {
     static std::vector<std::string> validateAstra2(viam::sdk::ResourceConfig cfg);
     static std::vector<std::string> validateGemini335Le(viam::sdk::ResourceConfig cfg);
     static std::vector<std::string> validateOrbbecModel(viam::sdk::ResourceConfig cfg, OrbbecModelConfig const& modelConfig);
-    static viam::sdk::Model model_astra2;
-    static viam::sdk::Model model_gemini_335le;
+    static const viam::sdk::Model model_astra2;
+    static const viam::sdk::Model model_gemini_335le;
 
    private:
     std::shared_ptr<ob::Context> ob_ctx_;
