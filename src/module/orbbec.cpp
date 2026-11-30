@@ -19,9 +19,11 @@
 #include "orbbec_windows_registry.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -34,6 +36,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <type_traits>
+#include <thread>
 #include <vector>
 
 #include <viam/sdk/common/proto_value.hpp>
@@ -143,10 +146,17 @@ static const std::vector<OrbbecModelConfig> all_model_configs = {ASTRA2_CONFIG, 
 std::optional<OrbbecModelConfig> OrbbecModelConfig::forDevice(const std::string& device_name) {
     VIAM_SDK_LOG(debug) << "OrbbecModelConfig::forDevice called with device_name: '" << device_name << "'";
 
+    // A device replayed from a recording reports its name with a "(Playback)" suffix.
+    std::string name = device_name;
+    static const std::string playbackSuffix = "(Playback)";
+    if (name.ends_with(playbackSuffix)) {
+        name.erase(name.size() - playbackSuffix.size());
+    }
+
     // Check each model config
     for (const auto& config : all_model_configs) {
         // First, try exact match on any model name in the set
-        if (config.model_names.count(device_name) != 0) {
+        if (config.model_names.count(name) != 0) {
             VIAM_SDK_LOG(debug) << "Found exact match for device_name";
             return config;
         }
@@ -210,6 +220,24 @@ std::unordered_map<std::string, ObResourceConfig>& config_by_serial() {
     static std::unordered_map<std::string, ObResourceConfig> config;
     return config;
 }
+
+// Playback state, used only when VIAM_ORBBEC_PLAYBACK_BAG is set (integration tests without a camera).
+// Replayed frames carry the timestamps of the recording, so playbackTimestampOffsetUs shifts them
+// to the current time, and playbackStopped tells the loop thread the recording reached its end.
+std::atomic<bool>& playbackMode() {
+    static std::atomic<bool> mode{false};
+    return mode;
+}
+
+std::atomic<std::int64_t>& playbackTimestampOffsetUs() {
+    static std::atomic<std::int64_t> offset{0};
+    return offset;
+}
+
+std::atomic<bool>& playbackStopped() {
+    static std::atomic<bool> stopped{false};
+    return stopped;
+}
 // GLOBALS END
 
 // HELPERS BEGIN
@@ -262,11 +290,25 @@ uint64_t getBestTimestampUs(std::shared_ptr<ob::Frame> frame) {
     if (frame == nullptr) {
         return 0;
     }
+    if (playbackMode()) {
+        return static_cast<uint64_t>(static_cast<std::int64_t>(frame->getSystemTimeStampUs()) + playbackTimestampOffsetUs());
+    }
     uint64_t ts = frame->getGlobalTimeStampUs();
     if (ts > 0) {
         return ts;
     }
     return frame->getSystemTimeStampUs();
+}
+
+// Re-anchor replayed timestamps to the current time when they drift from it, which happens on the
+// first frame and each time the recording loops.
+void anchorPlaybackTimestamps(std::shared_ptr<ob::Frame> frame) {
+    const auto nowUs = static_cast<std::int64_t>(getNowUs());
+    const auto recordedUs = static_cast<std::int64_t>(frame->getSystemTimeStampUs());
+    const std::int64_t driftUs = nowUs - (recordedUs + playbackTimestampOffsetUs());
+    if (driftUs > 500000 || driftUs < -500000) {
+        playbackTimestampOffsetUs() = nowUs - recordedUs;
+    }
 }
 
 // Validate color frame format and timestamp
@@ -700,6 +742,9 @@ auto frameCallback(const std::string& serialNumber) {
         }
 
         std::lock_guard<std::mutex> lock(frame_set_by_serial_mu());
+        if (playbackMode()) {
+            anchorPlaybackTimestamps(color);
+        }
         uint64_t nowUs = getNowUs();
         uint64_t diff = timeSinceFrameUs(nowUs, getBestTimestampUs(color));
         if (diff > maxFrameAgeUs) {
@@ -887,7 +932,8 @@ void configureDevice(std::string serialNumber, OrbbecModelConfig const& modelCon
             }
         }
 
-        if (colorProfile != nullptr && depthProfile != nullptr && colorProfile->getFps() == depthProfile->getFps()) {
+        // A recording has no sync config to set.
+        if (!playbackMode() && colorProfile != nullptr && depthProfile != nullptr && colorProfile->getFps() == depthProfile->getFps()) {
             // Set multi-device sync mode to standalone to avoid depth/color timestamp differences
             auto curConfig = my_dev->device->getMultiDeviceSyncConfig();
             // Update the configuration items of the configuration file, and keep the original configuration for other items
@@ -1841,7 +1887,67 @@ void deviceChangedCallback(const std::shared_ptr<ob::DeviceList> removedList, co
     }
 }
 
+namespace {
+std::shared_ptr<ob::PlaybackDevice> playbackDevice;
+std::thread playbackLoopThread;
+std::atomic<bool> playbackLoopShouldExit{false};
+
+// A recording stops at its end. Restart the pipeline so frames keep coming, as they do from a camera.
+void playbackLoop(std::string serialNumber) {
+    while (!playbackLoopShouldExit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        if (!playbackStopped().exchange(false)) {
+            continue;
+        }
+        try {
+            std::lock_guard<std::mutex> lock(devices_by_serial_mu());
+            auto search = devices_by_serial().find(serialNumber);
+            if (search == devices_by_serial().end() || !search->second->started) {
+                continue;
+            }
+            search->second->pipe->stop();
+            search->second->pipe->start(search->second->config, frameCallback(serialNumber));
+        } catch (ob::Error& e) {
+            VIAM_SDK_LOG(error) << "[playback] failed to restart the recording: " << e.what();
+        }
+    }
+}
+
+// Registers a recording as if it were a connected camera. For integration tests only.
+void registerPlaybackDevice(const std::string& bagPath) {
+    playbackDevice = std::make_shared<ob::PlaybackDevice>(bagPath);
+    const std::string serialNumber = playbackDevice->getDeviceInfo()->getSerialNumber();
+    playbackMode() = true;
+    playbackDevice->setPlaybackStatusChangeCallback([](OBPlaybackStatus status) {
+        if (status == OB_PLAYBACK_STOPPED) {
+            playbackStopped() = true;
+        }
+    });
+    registerDevice(serialNumber, playbackDevice);
+    playbackLoopThread = std::thread(playbackLoop, serialNumber);
+    VIAM_SDK_LOG(warn) << "[playback] VIAM_ORBBEC_PLAYBACK_BAG is set: serving recording " << bagPath << " as device " << serialNumber;
+}
+}  // namespace
+
+void stopPlayback() {
+    playbackLoopShouldExit = true;
+    if (playbackLoopThread.joinable()) {
+        playbackLoopThread.join();
+    }
+    playbackDevice.reset();
+}
+
 void startOrbbecSDK(ob::Context& ctx) {
+    // With a recording, skip camera discovery so a connected camera can't replace it.
+    if (const char* bagPath = std::getenv("VIAM_ORBBEC_PLAYBACK_BAG"); bagPath != nullptr && *bagPath != '\0') {
+        try {
+            registerPlaybackDevice(bagPath);
+        } catch (ob::Error& e) {
+            VIAM_SDK_LOG(error) << "[playback] failed to open recording " << bagPath << ": " << e.what();
+        }
+        return;
+    }
+
     ctx.setDeviceChangedCallback(deviceChangedCallback);
 
     // Enable network device enumeration for Ethernet cameras (like Gemini 335Le)
