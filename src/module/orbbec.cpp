@@ -146,7 +146,6 @@ static const std::vector<OrbbecModelConfig> all_model_configs = {ASTRA2_CONFIG, 
 std::optional<OrbbecModelConfig> OrbbecModelConfig::forDevice(const std::string& device_name) {
     VIAM_SDK_LOG(debug) << "OrbbecModelConfig::forDevice called with device_name: '" << device_name << "'";
 
-    // A device replayed from a recording reports its name with a "(Playback)" suffix.
     std::string name = device_name;
     static const std::string playbackSuffix = "(Playback)";
     if (name.ends_with(playbackSuffix)) {
@@ -221,9 +220,6 @@ std::unordered_map<std::string, ObResourceConfig>& config_by_serial() {
     return config;
 }
 
-// Playback state, used only when VIAM_ORBBEC_PLAYBACK_BAG is set (integration tests without a camera).
-// Replayed frames carry the timestamps of the recording, so playbackTimestampOffsetUs shifts them
-// to the current time, and playbackStopped tells the loop thread the recording reached its end.
 std::atomic<bool>& playbackMode() {
     static std::atomic<bool> mode{false};
     return mode;
@@ -300,8 +296,8 @@ uint64_t getBestTimestampUs(std::shared_ptr<ob::Frame> frame) {
     return frame->getSystemTimeStampUs();
 }
 
-// Re-anchor replayed timestamps to the current time when they drift from it, which happens on the
-// first frame and each time the recording loops.
+// Replayed frames carry the recording's timestamps, which the frame age checks would reject. Shift
+// them to the current time, re-anchoring on the first frame and each time the recording loops.
 void anchorPlaybackTimestamps(std::shared_ptr<ob::Frame> frame) {
     const auto nowUs = static_cast<std::int64_t>(getNowUs());
     const auto recordedUs = static_cast<std::int64_t>(frame->getSystemTimeStampUs());
@@ -932,7 +928,6 @@ void configureDevice(std::string serialNumber, OrbbecModelConfig const& modelCon
             }
         }
 
-        // A recording has no sync config to set.
         if (!playbackMode() && colorProfile != nullptr && depthProfile != nullptr && colorProfile->getFps() == depthProfile->getFps()) {
             // Set multi-device sync mode to standalone to avoid depth/color timestamp differences
             auto curConfig = my_dev->device->getMultiDeviceSyncConfig();
@@ -1892,7 +1887,8 @@ std::shared_ptr<ob::PlaybackDevice> playbackDevice;
 std::thread playbackLoopThread;
 std::atomic<bool> playbackLoopShouldExit{false};
 
-// A recording stops at its end. Restart the pipeline so frames keep coming, as they do from a camera.
+// A recording stops at its end, and seeking back to the start does not resume it, so restart the
+// pipeline to keep frames coming.
 void playbackLoop(std::string serialNumber) {
     while (!playbackLoopShouldExit) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -1913,7 +1909,6 @@ void playbackLoop(std::string serialNumber) {
     }
 }
 
-// Registers a recording as if it were a connected camera. For integration tests only.
 void registerPlaybackDevice(const std::string& bagPath) {
     playbackDevice = std::make_shared<ob::PlaybackDevice>(bagPath);
     const std::string serialNumber = playbackDevice->getDeviceInfo()->getSerialNumber();

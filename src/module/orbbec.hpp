@@ -153,9 +153,6 @@ struct ViamOBDevice {
 };
 
 void startOrbbecSDK(ob::Context& ctx);
-// When VIAM_ORBBEC_PLAYBACK_BAG is set, startOrbbecSDK serves that recording as the only device,
-// so the integration tests can run without a camera. stopPlayback stops its loop thread and is a
-// no-op otherwise.
 void stopPlayback();
 void printDeviceInfo(const std::shared_ptr<ob::DeviceInfo> info);
 
