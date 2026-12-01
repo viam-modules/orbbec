@@ -51,7 +51,7 @@ std::vector<vsdk::ResourceConfig> OrbbecDiscovery::discover_resources(const vsdk
                 VIAM_RESOURCE_LOG(info) << deviceInfoString.str();
 
                 std::ostringstream name;
-                name << "orbbec-" << i + 1;
+                name << "orbbec-" << serialNumber;
 
                 vsdk::ProtoStruct attributes;
                 attributes.emplace(orbbec::kAttrSerialNumber, serialNumber);
