@@ -18,10 +18,6 @@
 
 namespace orbbec {
 
-// viam-server rebuilds the resource on a config change rather than calling a reconfigure method,
-// so everything a reconfigure would have done lives in the constructor and destructor. The SDK
-// destroys the old instance before constructing the replacement, so the destructor must leave the
-// device in a state the constructor can start from.
 class Orbbec final : public viam::sdk::Camera {
    public:
     Orbbec(viam::sdk::Dependencies deps, viam::sdk::ResourceConfig cfg, std::shared_ptr<ob::Context> ctx);
