@@ -931,8 +931,8 @@ void Orbbec::validate_sensor(std::pair<std::string, viam::sdk::ProtoValue> const
     }
 }
 
-std::vector<std::string> Orbbec::validateOrbbecModel(vsdk::ResourceConfig cfg, OrbbecModelConfig const& modelConfig) {
-    auto attrs = cfg.attributes();
+std::vector<std::string> Orbbec::validateOrbbecModel(vsdk::ResourceConfig const& cfg, OrbbecModelConfig const& modelConfig) {
+    auto const& attrs = cfg.attributes();
 
     auto const serial_it = attrs.find(kAttrSerialNumber);
     if (serial_it == attrs.end()) {
@@ -994,11 +994,11 @@ std::vector<std::string> Orbbec::validateOrbbecModel(vsdk::ResourceConfig cfg, O
     return {};
 }
 
-std::vector<std::string> Orbbec::validateAstra2(vsdk::ResourceConfig cfg) {
+std::vector<std::string> Orbbec::validateAstra2(vsdk::ResourceConfig const& cfg) {
     return validateOrbbecModel(cfg, ASTRA2_CONFIG);
 }
 
-std::vector<std::string> Orbbec::validateGemini335Le(vsdk::ResourceConfig cfg) {
+std::vector<std::string> Orbbec::validateGemini335Le(vsdk::ResourceConfig const& cfg) {
 #if !defined(__linux__)
     return {"viam:orbbec:gemini_335le is only supported on Linux hosts"};
 #else
@@ -1007,7 +1007,7 @@ std::vector<std::string> Orbbec::validateGemini335Le(vsdk::ResourceConfig cfg) {
 }
 
 std::string getSerialNumber(const vsdk::ResourceConfig& cfg) {
-    auto attrs = cfg.attributes();
+    auto const& attrs = cfg.attributes();
     if (auto const it = attrs.find(kAttrSerialNumber); it != attrs.end()) {
         auto serial = it->second.get<std::string>();
         if (serial) {
@@ -1634,10 +1634,11 @@ std::vector<vsdk::GeometryConfig> Orbbec::get_geometries(const vsdk::ProtoStruct
     return {vsdk::GeometryConfig(model_config_->body_box_pose, model_config_->body_box, "box")};
 }
 
-std::unique_ptr<orbbec::ObResourceConfig> Orbbec::configure(vsdk::Dependencies dependencies, vsdk::ResourceConfig configuration) {
-    auto attrs = configuration.attributes();
+std::unique_ptr<orbbec::ObResourceConfig> Orbbec::configure(vsdk::Dependencies const& dependencies,
+                                                            vsdk::ResourceConfig const& configuration) {
+    auto const& attrs = configuration.attributes();
     std::string serial_number_from_config;
-    const std::string* serial_val = attrs[kAttrSerialNumber].get<std::string>();
+    const std::string* serial_val = attrs.at(kAttrSerialNumber).get<std::string>();
     serial_number_from_config = *serial_val;
 
     std::optional<DeviceResolution> dev_res = std::nullopt;
