@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "orbbec_windows_registry.hpp"
+#include <viam/orbbec/orbbec_windows_registry.hpp>
 
 #ifdef _WIN32
 #include <windows.h>

@@ -4,7 +4,9 @@
 
 #include <viam/sdk/common/proto_value.hpp>
 
-#include "orbbec.hpp"
+#include <viam/orbbec/orbbec.hpp>
+
+#include <libobsensor/ObSensor.hpp>
 
 namespace device_control {
 
