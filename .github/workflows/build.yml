@@ -42,7 +42,6 @@ jobs:
 
     steps:
       - name: Install Git LFS
-        # For the recording the integration tests replay. The build image doesn't ship it.
         if: runner.os == 'Linux'
         run: apt-get update && apt-get install -y git-lfs
 

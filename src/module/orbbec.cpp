@@ -35,8 +35,8 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
-#include <type_traits>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include <viam/sdk/common/proto_value.hpp>
@@ -155,7 +155,7 @@ std::optional<OrbbecModelConfig> OrbbecModelConfig::forDevice(const std::string&
     // Check each model config
     for (const auto& config : all_model_configs) {
         // First, try exact match on any model name in the set
-        if (config.model_names.count(name) != 0) {
+        if (config.model_names.contains(name)) {
             VIAM_SDK_LOG(debug) << "Found exact match for device_name";
             return config;
         }
