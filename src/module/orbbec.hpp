@@ -153,6 +153,7 @@ struct ViamOBDevice {
 };
 
 void startOrbbecSDK(ob::Context& ctx);
+void stopPlayback();
 void printDeviceInfo(const std::shared_ptr<ob::DeviceInfo> info);
 
 // viam-server rebuilds the resource on a config change rather than calling a reconfigure method,

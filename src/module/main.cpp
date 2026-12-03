@@ -53,6 +53,11 @@ int serve(int argc, char** argv) try {
     }
 
     orbbec::startOrbbecSDK(*ctx);
+    struct PlaybackGuard {
+        ~PlaybackGuard() {
+            orbbec::stopPlayback();
+        }
+    } playbackGuard;
     auto module_service = std::make_shared<vsdk::ModuleService>(argc, argv, create_all_model_registrations(ctx));
     module_service->serve();
 
