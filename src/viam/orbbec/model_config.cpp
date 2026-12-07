@@ -96,10 +96,16 @@ const std::vector<OrbbecModelConfig> all_model_configs = {ASTRA2_CONFIG, GEMINI_
 std::optional<OrbbecModelConfig> OrbbecModelConfig::forDevice(const std::string& device_name) {
     VIAM_SDK_LOG(debug) << "OrbbecModelConfig::forDevice called with device_name: '" << device_name << "'";
 
+    std::string name = device_name;
+    static const std::string playbackSuffix = "(Playback)";
+    if (name.ends_with(playbackSuffix)) {
+        name.erase(name.size() - playbackSuffix.size());
+    }
+
     // Check each model config
     for (const auto& config : all_model_configs) {
         // First, try exact match on any model name in the set
-        if (config.model_names.contains(device_name)) {
+        if (config.model_names.contains(name)) {
             VIAM_SDK_LOG(debug) << "Found exact match for device_name";
             return config;
         }

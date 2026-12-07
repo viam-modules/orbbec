@@ -20,6 +20,7 @@ const (
 	testTimeoutDuration = 5 * time.Second
 	testTimestampBuffer = 1 * time.Second // buffer to account for driver clock skew
 	testTickDuration    = 100 * time.Millisecond
+	playbackLoopWait    = 4 * time.Second // longer than the recording in testdata
 )
 
 func TestCameraServer(t *testing.T) {
@@ -39,9 +40,7 @@ func TestCameraServer(t *testing.T) {
 				"model": "viam:orbbec:astra2",
 				"type": "camera",
 				"namespace": "rdk",
-				"attributes": {
-					"serial_number": "%v"
-				},
+				"attributes": %v,
 				"depends_on": []
 				}
 			],
@@ -49,11 +48,12 @@ func TestCameraServer(t *testing.T) {
 				{
 				"type": "local",
 				"name": "local-orbbec-mod",
-				"executable_path": "%v"
+				"executable_path": "%v",
+				"env": %v
 				}
 			]
 			}
-		`, componentName, *serialNumber, absModulePath)
+		`, componentName, componentAttributes(), absModulePath, moduleEnv())
 		myRobot, err := setUpViamServer(timeoutCtx, configString, "astra2-test", t)
 		if err != nil {
 			t.Fatalf("Failed to set up viam server: %v", err)
@@ -102,6 +102,30 @@ func TestCameraServer(t *testing.T) {
 						continue
 					}
 					test.That(t, len(images), test.ShouldEqual, 2)
+					test.That(t, metadata.CapturedAt, test.ShouldHappenAfter, timeBeforeCall.Add(-testTimestampBuffer))
+					return
+				}
+			}
+		})
+
+		t.Run("Frames keep coming after the recording loops", func(t *testing.T) {
+			if *playbackBag == "" {
+				t.Skip("only applies with -playback_bag")
+			}
+			// Longer than the recording, so the module must have restarted it at least once.
+			time.Sleep(playbackLoopWait)
+			timeout := time.After(testTimeoutDuration)
+			tick := time.Tick(testTickDuration)
+			for {
+				select {
+				case <-timeout:
+					t.Fatal("timed out waiting for images after the recording looped")
+				case <-tick:
+					timeBeforeCall := time.Now()
+					images, metadata, err := cam.Images(timeoutCtx, nil, nil)
+					if err != nil || len(images) < 2 {
+						continue
+					}
 					test.That(t, metadata.CapturedAt, test.ShouldHappenAfter, timeBeforeCall.Add(-testTimestampBuffer))
 					return
 				}
@@ -182,6 +206,7 @@ func TestCameraServer(t *testing.T) {
 		})
 
 		t.Run("DoCommand get_device_properties", func(t *testing.T) {
+			skipOnPlayback(t)
 			resp, err := cam.DoCommand(timeoutCtx, map[string]interface{}{
 				"get_device_properties": "",
 			})
@@ -192,6 +217,7 @@ func TestCameraServer(t *testing.T) {
 		})
 
 		t.Run("DoCommand set_device_property and verify", func(t *testing.T) {
+			skipOnPlayback(t)
 			// Get a writable property to test with
 			resp, err := cam.DoCommand(timeoutCtx, map[string]interface{}{
 				"get_device_property": "OB_PROP_COLOR_BRIGHTNESS_INT",
@@ -231,6 +257,7 @@ func TestCameraServer(t *testing.T) {
 		})
 
 		t.Run("DoCommand set_device_properties and verify", func(t *testing.T) {
+			skipOnPlayback(t)
 			// Get current values for two writable properties
 			resp, err := cam.DoCommand(timeoutCtx, map[string]interface{}{
 				"get_device_property": "OB_PROP_COLOR_BRIGHTNESS_INT",
@@ -287,6 +314,7 @@ func TestCameraServer(t *testing.T) {
 		})
 
 		t.Run("DoCommand set_device_property unsupported property", func(t *testing.T) {
+			skipOnPlayback(t)
 			resp, err := cam.DoCommand(timeoutCtx, map[string]interface{}{
 				"set_device_property": map[string]interface{}{
 					"NonExistentProperty": 42,

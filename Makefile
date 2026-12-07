@@ -30,7 +30,7 @@ else
 	CONAN_PROFILE ?= default
 endif
 
-.PHONY: build lint setup conan-pkg
+.PHONY: build lint setup conan-pkg integration-test-playback
 
 build: $(BIN)
 
@@ -61,6 +61,21 @@ orbbec-test-bin:
 	cd tests && \
 	go test -c -o orbbec-test-bin ./ && \
 	mv orbbec-test-bin ../
+
+# Runs the integration tests against a recording of an Astra 2 instead of a camera. Needs a built
+# module.tar.gz. The serial number and sensors are those of the recording, which is stored in
+# Git LFS.
+PLAYBACK_BAG ?= testdata/astra2_640x480_400x300_10fps.bag
+PLAYBACK_SERIAL ?= AARX34100D0
+PLAYBACK_SENSORS ?= {"color":{"width":640,"height":480,"format":"MJPG"},"depth":{"width":400,"height":300,"format":"Y16"}}
+integration-test-playback:
+	@test $$(wc -c < tests/$(PLAYBACK_BAG)) -gt 100000 || { echo "tests/$(PLAYBACK_BAG) is a Git LFS pointer, run: git lfs pull"; exit 1; }
+	rm -rf build/playback-module && mkdir -p build/playback-module && tar xzf module.tar.gz -C build/playback-module
+	cd tests && go test -v -timeout 5m ./ -args \
+		-module ../build/playback-module/bin/orbbec-module \
+		-serial_number $(PLAYBACK_SERIAL) \
+		-playback_bag $(PLAYBACK_BAG) \
+		-sensors '$(PLAYBACK_SENSORS)'
 
 # Both the commands below need to source/activate the venv in the same line as the
 # conan call because every line of a Makefile runs in a subshell

@@ -50,4 +50,7 @@ class Orbbec final : public viam::sdk::Camera {
                                                               const OrbbecModelConfig& modelConfig);
 };
 
+void startOrbbecSDK(ob::Context& ctx);
+void stopPlayback();
+
 }  // namespace orbbec
