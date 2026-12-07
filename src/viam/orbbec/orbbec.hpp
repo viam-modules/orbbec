@@ -28,9 +28,9 @@ class Orbbec final : public viam::sdk::Camera {
     point_cloud get_point_cloud(std::string mime_type, const viam::sdk::ProtoStruct& extra) override;
     properties get_properties() override;
     std::vector<viam::sdk::GeometryConfig> get_geometries(const viam::sdk::ProtoStruct& extra) override;
-    static std::vector<std::string> validateAstra2(viam::sdk::ResourceConfig cfg);
-    static std::vector<std::string> validateGemini335Le(viam::sdk::ResourceConfig cfg);
-    static std::vector<std::string> validateOrbbecModel(viam::sdk::ResourceConfig cfg, OrbbecModelConfig const& modelConfig);
+    static std::vector<std::string> validateAstra2(viam::sdk::ResourceConfig const& cfg);
+    static std::vector<std::string> validateGemini335Le(viam::sdk::ResourceConfig const& cfg);
+    static std::vector<std::string> validateOrbbecModel(viam::sdk::ResourceConfig const& cfg, OrbbecModelConfig const& modelConfig);
     static const viam::sdk::Model model_astra2;
     static const viam::sdk::Model model_gemini_335le;
 
@@ -40,7 +40,7 @@ class Orbbec final : public viam::sdk::Camera {
     std::mutex serial_number_mu_;
     std::string serial_number_;
     std::optional<OrbbecModelConfig> model_config_;
-    static std::unique_ptr<ObResourceConfig> configure(viam::sdk::Dependencies deps, viam::sdk::ResourceConfig cfg);
+    static std::unique_ptr<ObResourceConfig> configure(viam::sdk::Dependencies const& deps, viam::sdk::ResourceConfig const& cfg);
     static void validate_sensor(std::pair<std::string, viam::sdk::ProtoValue> const& sensor_pair, const OrbbecModelConfig& modelConfig);
 
     // Create a config for hardware depth-to-color alignment

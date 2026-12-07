@@ -223,7 +223,7 @@ void validateColorFrame(std::shared_ptr<ob::Frame> color,
 
     // Format validation
     std::string frameFormat = ob::TypeHelper::convertOBFormatTypeToString(color->getFormat());
-    if (modelConfig.supported_color_formats.count(frameFormat) == 0) {
+    if (!modelConfig.supported_color_formats.contains(frameFormat)) {
         std::ostringstream buffer;
         buffer << "unsupported color format: " << frameFormat << ", supported: ";
         for (const auto& fmt : modelConfig.supported_color_formats) {
@@ -260,7 +260,7 @@ void validateDepthFrame(std::shared_ptr<ob::Frame> depth,
 
     // Format validation
     std::string frameFormat = ob::TypeHelper::convertOBFormatTypeToString(depth->getFormat());
-    if (modelConfig.supported_depth_formats.count(frameFormat) == 0) {
+    if (!modelConfig.supported_depth_formats.contains(frameFormat)) {
         std::ostringstream buffer;
         buffer << "unsupported depth format: " << frameFormat << ", supported: ";
         for (const auto& fmt : modelConfig.supported_depth_formats) {
@@ -759,9 +759,9 @@ void configureDevice(std::string serialNumber, OrbbecModelConfig const& modelCon
     std::optional<DeviceFormat> format_opt;
     {
         std::lock_guard<std::mutex> configLock(config_by_serial_mu());
-        if (config_by_serial().count(serialNumber) > 0) {
-            resolution_opt = config_by_serial().at(serialNumber).device_resolution;
-            format_opt = config_by_serial().at(serialNumber).device_format;
+        if (auto const it = config_by_serial().find(serialNumber); it != config_by_serial().end()) {
+            resolution_opt = it->second.device_resolution;
+            format_opt = it->second.device_format;
             VIAM_SDK_LOG(info) << "[configureDevice] Resolution from config: "
                                << (resolution_opt.has_value() ? resolution_opt->to_string() : "not specified, Format from config: ")
                                << (format_opt.has_value() ? format_opt->to_string() : "not specified");
@@ -910,35 +910,38 @@ void Orbbec::validate_sensor(std::pair<std::string, viam::sdk::ProtoValue> const
     if (!sensor) {
         throw std::invalid_argument("sensor must be a struct");
     }
-    if (!sensor->count(kAttrWidth)) {
+    auto const width_it = sensor->find(kAttrWidth);
+    if (width_it == sensor->end()) {
         throw std::invalid_argument("sensor must contain width key");
     }
-    auto width = sensor->at(kAttrWidth).get<double>();
+    auto width = width_it->second.get<double>();
     if (!width) {
         throw std::invalid_argument("sensor width must be a double");
     }
     if (*width <= 0) {
         throw std::invalid_argument("sensor width must be positive");
     }
-    if (!sensor->count(kAttrHeight)) {
+    auto const height_it = sensor->find(kAttrHeight);
+    if (height_it == sensor->end()) {
         throw std::invalid_argument("sensor must contain height key");
     }
-    auto height = sensor->at(kAttrHeight).get<double>();
+    auto height = height_it->second.get<double>();
     if (!height) {
         throw std::invalid_argument("sensor height must be a double");
     }
     if (*height <= 0) {
         throw std::invalid_argument("sensor height must be positive");
     }
-    if (!sensor->count(kAttrFormat)) {
+    auto const format_it = sensor->find(kAttrFormat);
+    if (format_it == sensor->end()) {
         throw std::invalid_argument("sensor must contain format key");
     }
-    auto const format = sensor->at(kAttrFormat).get<std::string>();
+    auto const format = format_it->second.get<std::string>();
     if (!format) {
         throw std::invalid_argument("sensor format must be a string");
     }
     if (sensor_type == kColorSourceName) {
-        if (!modelConfig.supported_color_formats.count(*format)) {
+        if (!modelConfig.supported_color_formats.contains(*format)) {
             std::ostringstream buffer;
             buffer << "color sensor format must be one of: ";
             for (const auto& type : modelConfig.supported_color_formats) {
@@ -949,7 +952,7 @@ void Orbbec::validate_sensor(std::pair<std::string, viam::sdk::ProtoValue> const
         }
 
     } else if (sensor_type == kDepthSourceName) {
-        if (!modelConfig.supported_depth_formats.count(*format)) {
+        if (!modelConfig.supported_depth_formats.contains(*format)) {
             std::ostringstream buffer;
             buffer << "depth sensor format must be one of: ";
             for (const auto& type : modelConfig.supported_depth_formats) {
@@ -963,25 +966,25 @@ void Orbbec::validate_sensor(std::pair<std::string, viam::sdk::ProtoValue> const
     }
 }
 
-std::vector<std::string> Orbbec::validateOrbbecModel(vsdk::ResourceConfig cfg, OrbbecModelConfig const& modelConfig) {
-    auto attrs = cfg.attributes();
+std::vector<std::string> Orbbec::validateOrbbecModel(vsdk::ResourceConfig const& cfg, OrbbecModelConfig const& modelConfig) {
+    auto const& attrs = cfg.attributes();
 
-    if (!attrs.count(kAttrSerialNumber)) {
+    auto const serial_it = attrs.find(kAttrSerialNumber);
+    if (serial_it == attrs.end()) {
         throw std::invalid_argument("serial_number is a required argument");
     }
 
-    if (!attrs[kAttrSerialNumber].get<std::string>()) {
+    auto const* serial = serial_it->second.get<std::string>();
+    if (!serial) {
         throw std::invalid_argument("serial_number must be a string");
     }
 
-    // We already established this is a string, so it's safe to call this
-    std::string const serial = attrs[kAttrSerialNumber].get_unchecked<std::string>();
-    if (serial.empty()) {
+    if (serial->empty()) {
         throw std::invalid_argument("serial_number must be a non-empty string");
     }
 
-    if (attrs.count(kAttrSensors)) {
-        auto sensors = attrs[kAttrSensors].get<viam::sdk::ProtoStruct>();
+    if (auto const sensors_it = attrs.find(kAttrSensors); sensors_it != attrs.end()) {
+        auto sensors = sensors_it->second.get<viam::sdk::ProtoStruct>();
         if (!sensors) {
             throw std::invalid_argument("sensors must be a struct");
         }
@@ -990,14 +993,16 @@ std::vector<std::string> Orbbec::validateOrbbecModel(vsdk::ResourceConfig cfg, O
                 validate_sensor(sensor_pair, modelConfig);
             }
         }
-        if (!sensors->count(kColorSourceName) || !sensors->count(kDepthSourceName)) {
+        auto const color_it = sensors->find(kColorSourceName);
+        auto const depth_it = sensors->find(kDepthSourceName);
+        if (color_it == sensors->end() || depth_it == sensors->end()) {
             throw std::invalid_argument("sensors must contain both a color and a depth sensor, each with width, height and format");
         }
-        auto color_width_uint32 =
-            static_cast<std::uint32_t>(*sensors->at(kColorSourceName).get<viam::sdk::ProtoStruct>()->at(kAttrWidth).get<double>());
+        auto color_width_uint32 = static_cast<std::uint32_t>(*color_it->second.get<viam::sdk::ProtoStruct>()->at(kAttrWidth).get<double>());
         auto color_height_uint32 =
-            static_cast<std::uint32_t>(*sensors->at(kColorSourceName).get<viam::sdk::ProtoStruct>()->at(kAttrHeight).get<double>());
-        if (modelConfig.color_to_depth_supported_resolutions.count({color_width_uint32, color_height_uint32}) == 0) {
+            static_cast<std::uint32_t>(*color_it->second.get<viam::sdk::ProtoStruct>()->at(kAttrHeight).get<double>());
+        auto const depth_resolutions_it = modelConfig.color_to_depth_supported_resolutions.find({color_width_uint32, color_height_uint32});
+        if (depth_resolutions_it == modelConfig.color_to_depth_supported_resolutions.end()) {
             std::ostringstream buffer;
             buffer << "color resolution must be one of: ";
             for (const auto& res : modelConfig.color_to_depth_supported_resolutions) {
@@ -1006,16 +1011,14 @@ std::vector<std::string> Orbbec::validateOrbbecModel(vsdk::ResourceConfig cfg, O
             VIAM_SDK_LOG(error) << buffer.str();
             throw std::invalid_argument(buffer.str());
         }
-        auto depth_width_uint32 =
-            static_cast<std::uint32_t>(*sensors->at(kDepthSourceName).get<viam::sdk::ProtoStruct>()->at(kAttrWidth).get<double>());
+        auto depth_width_uint32 = static_cast<std::uint32_t>(*depth_it->second.get<viam::sdk::ProtoStruct>()->at(kAttrWidth).get<double>());
         auto depth_height_uint32 =
-            static_cast<std::uint32_t>(*sensors->at(kDepthSourceName).get<viam::sdk::ProtoStruct>()->at(kAttrHeight).get<double>());
-        if (modelConfig.color_to_depth_supported_resolutions.at({color_width_uint32, color_height_uint32})
-                .count({depth_width_uint32, depth_height_uint32}) == 0) {
+            static_cast<std::uint32_t>(*depth_it->second.get<viam::sdk::ProtoStruct>()->at(kAttrHeight).get<double>());
+        if (!depth_resolutions_it->second.contains({depth_width_uint32, depth_height_uint32})) {
             std::ostringstream buffer;
             buffer << "color/depth resolution combination not supported, for color resolution " << "{" << color_width_uint32 << ", "
                    << color_height_uint32 << "}, depth resolution must be one of: ";
-            for (const auto& res : modelConfig.color_to_depth_supported_resolutions.at({color_width_uint32, color_height_uint32})) {
+            for (const auto& res : depth_resolutions_it->second) {
                 buffer << "{" << res.to_string() << "} ";
             }
             VIAM_SDK_LOG(error) << buffer.str();
@@ -1026,11 +1029,11 @@ std::vector<std::string> Orbbec::validateOrbbecModel(vsdk::ResourceConfig cfg, O
     return {};
 }
 
-std::vector<std::string> Orbbec::validateAstra2(vsdk::ResourceConfig cfg) {
+std::vector<std::string> Orbbec::validateAstra2(vsdk::ResourceConfig const& cfg) {
     return validateOrbbecModel(cfg, ASTRA2_CONFIG);
 }
 
-std::vector<std::string> Orbbec::validateGemini335Le(vsdk::ResourceConfig cfg) {
+std::vector<std::string> Orbbec::validateGemini335Le(vsdk::ResourceConfig const& cfg) {
 #if !defined(__linux__)
     return {"viam:orbbec:gemini_335le is only supported on Linux hosts"};
 #else
@@ -1039,9 +1042,9 @@ std::vector<std::string> Orbbec::validateGemini335Le(vsdk::ResourceConfig cfg) {
 }
 
 std::string getSerialNumber(const vsdk::ResourceConfig& cfg) {
-    auto attrs = cfg.attributes();
-    if (attrs.count(kAttrSerialNumber)) {
-        auto serial = attrs.at(kAttrSerialNumber).get<std::string>();
+    auto const& attrs = cfg.attributes();
+    if (auto const it = attrs.find(kAttrSerialNumber); it != attrs.end()) {
+        auto serial = it->second.get<std::string>();
         if (serial) {
             return *serial;
         }
@@ -1050,23 +1053,23 @@ std::string getSerialNumber(const vsdk::ResourceConfig& cfg) {
 }
 
 void applyExperimentalConfig(std::unique_ptr<ViamOBDevice>& my_dev, vsdk::ProtoStruct const& config) {
-    if (config.count("device_properties") > 0) {
-        auto device_properties = config.at("device_properties").get<vsdk::ProtoStruct>();
+    if (auto const it = config.find("device_properties"); it != config.end()) {
+        auto device_properties = it->second.get<vsdk::ProtoStruct>();
         if (device_properties) {
             device_control::setDeviceProperties(my_dev->device, *device_properties, "Orbbec Constructor");
             VIAM_SDK_LOG(info) << "[applyExperimentalConfig] device_properties applied";
         }
     }
-    if (config.count("post_process_depth_filters") > 0) {
-        auto filters = config.at("post_process_depth_filters").get<vsdk::ProtoStruct>();
+    if (auto const it = config.find("post_process_depth_filters"); it != config.end()) {
+        auto filters = it->second.get<vsdk::ProtoStruct>();
         if (filters) {
             device_control::setPostProcessDepthFilters(my_dev->postProcessDepthFilters, *filters, "Orbbec Constructor");
             VIAM_SDK_LOG(info) << "[applyExperimentalConfig] postProcessDepthFilters:  "
                                << device_control::postProcessDepthFiltersToString(my_dev->postProcessDepthFilters);
         }
     }
-    if (config.count("apply_post_process_depth_filters") > 0) {
-        auto apply_filters = config.at("apply_post_process_depth_filters").get<bool>();
+    if (auto const it = config.find("apply_post_process_depth_filters"); it != config.end()) {
+        auto apply_filters = it->second.get<bool>();
         if (apply_filters) {
             device_control::applyPostProcessDepthFilters(my_dev, *apply_filters, "Orbbec Constructor");
             VIAM_SDK_LOG(info) << "[applyExperimentalConfig] apply_post_process_depth_filters: "
@@ -1130,13 +1133,13 @@ Orbbec::~Orbbec() {
     std::string prev_resource_name;
     {
         const std::lock_guard<std::mutex> lock(config_by_serial_mu());
-        if (config_by_serial().count(serial_number_) == 0) {
+        if (auto const it = config_by_serial().find(serial_number_); it == config_by_serial().end()) {
             VIAM_RESOURCE_LOG(error) << "Orbbec destructor: device with serial number " << serial_number_
                                      << " is not in config_by_serial, skipping erase";
         } else {
-            prev_serial_number = config_by_serial().at(serial_number_).serial_number;
-            prev_resource_name = config_by_serial().at(serial_number_).resource_name;
-            config_by_serial().erase(serial_number_);
+            prev_serial_number = it->second.serial_number;
+            prev_resource_name = it->second.resource_name;
+            config_by_serial().erase(it);
         }
     }
     stopDevice(prev_serial_number, prev_resource_name);
@@ -1666,17 +1669,18 @@ std::vector<vsdk::GeometryConfig> Orbbec::get_geometries(const vsdk::ProtoStruct
     return {vsdk::GeometryConfig(model_config_->body_box_pose, model_config_->body_box, "box")};
 }
 
-std::unique_ptr<orbbec::ObResourceConfig> Orbbec::configure(vsdk::Dependencies dependencies, vsdk::ResourceConfig configuration) {
-    auto attrs = configuration.attributes();
+std::unique_ptr<orbbec::ObResourceConfig> Orbbec::configure(vsdk::Dependencies const& dependencies,
+                                                            vsdk::ResourceConfig const& configuration) {
+    auto const& attrs = configuration.attributes();
     std::string serial_number_from_config;
-    const std::string* serial_val = attrs[kAttrSerialNumber].get<std::string>();
+    const std::string* serial_val = attrs.at(kAttrSerialNumber).get<std::string>();
     serial_number_from_config = *serial_val;
 
     std::optional<DeviceResolution> dev_res = std::nullopt;
     std::optional<DeviceFormat> dev_fmt = std::nullopt;
-    if (attrs.count(kAttrSensors)) {
+    if (auto const sensors_it = attrs.find(kAttrSensors); sensors_it != attrs.end()) {
         VIAM_SDK_LOG(info) << "[configure] sensors specified in config";
-        auto sensors = attrs[kAttrSensors].get<viam::sdk::ProtoStruct>();
+        auto sensors = sensors_it->second.get<viam::sdk::ProtoStruct>();
 
         auto const color_height = sensors->at(kColorSourceName).get<viam::sdk::ProtoStruct>()->at(kAttrHeight).get_unchecked<double>();
         auto const color_width = sensors->at(kColorSourceName).get<viam::sdk::ProtoStruct>()->at(kAttrWidth).get_unchecked<double>();

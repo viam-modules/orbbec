@@ -267,7 +267,7 @@ viam::sdk::ProtoStruct getDeviceProperties(std::shared_ptr<DeviceT> device,
     for (uint32_t i = 0; i < size; i++) {
         OBPropertyItem property_item = device->getSupportedProperty(i);
         if (isPrimaryTypeProperty(property_item) && property_item.permission != OB_PERMISSION_DENY &&
-            (filter.empty() || filter.count(property_item.name) > 0)) {
+            (filter.empty() || filter.contains(property_item.name))) {
             properties[property_item.name] = getDeviceProperty(device, property_item.name, command);
         }
     }
@@ -292,18 +292,19 @@ viam::sdk::ProtoStruct setDeviceProperties(std::shared_ptr<DeviceT> device,
             VIAM_SDK_LOG(warn) << error_ss.str();
             return {{"error", error_ss.str()}};
         }
-        if (value_struct->count("current") == 0) {
+        auto const current_it = value_struct->find("current");
+        if (current_it == value_struct->end()) {
             std::stringstream error_ss;
             error_ss << "Value for property " << name << " is missing 'current' field.";
             VIAM_SDK_LOG(warn) << error_ss.str();
             return {{"error", error_ss.str()}};
         }
-        auto const& value = value_struct->at("current");
+        auto const& value = current_it->second;
 
         viam::sdk::ProtoStruct single_property;
         single_property[name] = value;
         auto result = setDeviceProperty(device, viam::sdk::ProtoValue(single_property), command);
-        if (result.count("error") > 0) {
+        if (result.contains("error")) {
             return result;
         }
         writable_properties.insert(name);
@@ -351,7 +352,7 @@ viam::sdk::ProtoStruct filterListToProtoStruct(std::vector<std::shared_ptr<Filte
     viam::sdk::ProtoStruct recommendedFilters;
     for (const auto& filter : recommendedDepthFilters) {
         if ((only_enabled_filters && !filter->isEnabled()) ||
-            (!writable_properties.empty() && writable_properties.count(filter->getName()) == 0)) {
+            (!writable_properties.empty() && !writable_properties.contains(filter->getName()))) {
             continue;
         }
         VIAM_SDK_LOG(info) << "[filterListToProtoStruct] " << filter->getName() << ": " << (filter->isEnabled() ? "enabled" : "disabled");
@@ -400,8 +401,8 @@ viam::sdk::ProtoStruct setPostProcessDepthFilters(std::vector<std::shared_ptr<Fi
     VIAM_SDK_LOG(error) << "[setPostProcessDepthFilters] begin";
     std::unordered_set<std::string> writable_properties;
     for (auto& filter : currentDepthFilters) {
-        if (newFiltersConfig.count(filter->getName())) {
-            auto const& filterConfigValue = newFiltersConfig.at(filter->getName());
+        if (auto const config_it = newFiltersConfig.find(filter->getName()); config_it != newFiltersConfig.end()) {
+            auto const& filterConfigValue = config_it->second;
             if (!filterConfigValue.template is_a<viam::sdk::ProtoStruct>()) {
                 VIAM_SDK_LOG(error) << "[setPostProcessDepthFilters] Filter config for " << filter->getName() << " is not a struct";
                 continue;
@@ -415,8 +416,8 @@ viam::sdk::ProtoStruct setPostProcessDepthFilters(std::vector<std::shared_ptr<Fi
             // Set only valid config names
             for (auto& configSchema : filter->getConfigSchemaVec()) {
                 std::string paramName = configSchema.name;
-                if (filterConfig.count(paramName)) {
-                    auto& paramValue = filterConfig.at(paramName);
+                if (auto const param_it = filterConfig.find(paramName); param_it != filterConfig.end()) {
+                    auto& paramValue = param_it->second;
                     if (paramValue.template is_a<double>()) {
                         filter->setConfigValue(paramName, paramValue.template get_unchecked<double>());
                     }
