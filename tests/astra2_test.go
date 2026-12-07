@@ -195,7 +195,7 @@ func TestCameraServer(t *testing.T) {
 
 			// The pose is the center of the camera body relative to the RGB sensor's optical
 			// center, which is the frame the module reports its data in. See the derivation on
-			// ASTRA2_CONFIG in src/module/orbbec.cpp.
+			// ASTRA2_CONFIG in viam/orbbec/model_config.cpp.
 			expected, err := spatialmath.NewBox(
 				spatialmath.NewPoseFromPoint(r3.Vector{X: 19.00, Y: 5.47, Z: -19.32}),
 				r3.Vector{X: 144.54, Y: 45.35, Z: 38.64},

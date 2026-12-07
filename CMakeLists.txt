@@ -23,7 +23,19 @@ else()
 endif()
 
 add_executable(orbbec-cli src/cli/main.cpp)
-add_executable(orbbec-module src/module/main.cpp src/module/orbbec.cpp src/module/discovery.cpp src/module/encoding.cpp src/module/orbbec_firmware.cpp src/module/orbbec_windows_registry.cpp)
+add_executable(orbbec-module
+    src/viam/orbbec/main.cpp
+    src/viam/orbbec/orbbec.cpp
+    src/viam/orbbec/device_properties.cpp
+    src/viam/orbbec/discovery.cpp
+    src/viam/orbbec/encoding.cpp
+    src/viam/orbbec/model_config.cpp
+    src/viam/orbbec/ob_device.cpp
+    src/viam/orbbec/resource_config.cpp
+    src/viam/orbbec/orbbec_firmware.cpp
+    src/viam/orbbec/orbbec_windows_registry.cpp
+)
+target_include_directories(orbbec-module PRIVATE src)
 
 target_compile_features(orbbec-cli PRIVATE cxx_std_20)
 target_compile_features(orbbec-module PRIVATE cxx_std_20)

@@ -1,5 +1,5 @@
-#include "discovery.hpp"
-#include "orbbec.hpp"
+#include <viam/orbbec/discovery.hpp>
+#include <viam/orbbec/orbbec.hpp>
 
 #include <viam/sdk/common/instance.hpp>
 #include <viam/sdk/components/camera.hpp>
