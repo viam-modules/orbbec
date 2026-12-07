@@ -41,11 +41,32 @@ jobs:
     container: ${{ matrix.container }}
 
     steps:
+      - name: Install Git LFS
+        if: runner.os == 'Linux'
+        run: apt-get update && apt-get install -y git-lfs
+
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          lfs: ${{ runner.os == 'Linux' }}
 
       - name: Set up build environment
         run: make setup
 
       - name: Build module
         run: make module.tar.gz
+
+      - name: Set up Go
+        if: runner.os == 'Linux'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: tests/go.mod
+          cache-dependency-path: tests/go.sum
+
+      - name: Run integration tests against a recording
+        if: runner.os == 'Linux'
+        run: |
+          # The Orbbec SDK's libusb refuses to start without a USB bus directory, and the
+          # container has none.
+          mkdir -p /dev/bus/usb/001
+          make integration-test-playback

@@ -195,23 +195,36 @@ canon make build
 
 ## Testing
 
-This module includes an automated test binary to verify camera functionality.
+The integration tests in `tests/` start the module under viam-server and call the camera API. They run against a camera, or against a recording when no camera is available.
 
-### Running the test
+### With a camera
 
-1.  **Build the module and test binary:**
+1.  Build the module and the test binary:
     ```bash
     canon make setup
     canon make build
     canon make orbbec-test-bin
     ```
 
-2.  **Run the test:**
-    The test binary requires the path to the module and the camera's serial number. Note that `make build` places the module binary in the `build-conan/build/RelWithDebInfo` directory.
-
+2.  Run the tests. `make build` places the module binary in `build-conan/build/RelWithDebInfo`.
     ```bash
     ./orbbec-test-bin --module <PATH_TO_LOCAL_MODULE> --serial_number <YOUR_CAMERA_SERIAL_NUMBER>
     ```
 
     -   `--module`: Path to the module executable.
-    -   `--serial_number`: The serial number of your Orbbec camera. This is written on a sticker on the Astra 2 devices and is also logged on module startup if you are unsure what it is.
+    -   `--serial_number`: The serial number of your Orbbec camera. It is on a sticker on Astra 2 devices and is logged on module startup.
+    -   `--sensors`: Optional JSON for the camera's `sensors` attribute. Without it the module defaults apply.
+
+### Without a camera
+
+CI runs the same tests against a short recording of an Astra 2, `tests/testdata/astra2_640x480_400x300_10fps.bag`. The recording is stored in [Git LFS](https://git-lfs.com), so fetch it first:
+
+```bash
+git lfs pull
+make module.tar.gz
+make integration-test-playback
+```
+
+The tests that read or write device properties are skipped, because a recording has none.
+
+The tests pass `--playback_bag`, which sets `VIAM_ORBBEC_PLAYBACK_BAG` for the module. That variable is for testing only: when it is set, the module serves the recording as its only device, ignores any connected camera, and logs a warning at startup.

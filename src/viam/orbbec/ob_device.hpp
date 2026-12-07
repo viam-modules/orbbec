@@ -35,7 +35,6 @@ struct ViamOBDevice {
     uint64_t lastTimestampLogTime{};
 };
 
-void startOrbbecSDK(ob::Context& ctx);
 void printDeviceInfo(const std::shared_ptr<ob::DeviceInfo> info);
 
 }  // namespace orbbec
