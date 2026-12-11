@@ -3,22 +3,28 @@
 # bugprone-easily-swappable-parameters: This warning is loud with no clear advice on how to fix the potential problem
 # bugprone-macro-parentheses: Can break with boost macros
 # bugprone-throwing-static-initialization: This flags every global std::string constant, with no practical fix
+# concurrency-mt-unsafe: This flags every getenv call, but they are only unsafe alongside setenv, which we never call
 #
 # Check families not enabled:
 #
 # cert-*: The findings here are almost all aliases of bugprone checks that are already enabled
-# misc-*: Mostly const-correctness and internal-linkage style lints, not defects
+# misc-*: Mostly const-correctness and internal-linkage style lints, not defects. misc-definitions-in-headers is
+#   enabled on its own, since a non-inline definition in a header breaks the link once two files include it
 # portability-*: This only complains about #pragma once, which we use on purpose
-# readability-*: Style lints, not defects
+# readability-*: Style lints, not defects. readability-inconsistent-declaration-parameter-name is enabled on its own,
+#   to keep header declarations in step with their definitions
 Checks: >
   -*,
   bugprone-*,
   clang-analyzer-*,
   concurrency-*,
   performance-*,
+  misc-definitions-in-headers,
+  readability-inconsistent-declaration-parameter-name,
   -bugprone-easily-swappable-parameters,
   -bugprone-macro-parentheses,
   -bugprone-throwing-static-initialization,
+  -concurrency-mt-unsafe,
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/src/viam/'
 FormatStyle: none

@@ -136,7 +136,7 @@ inline std::string distortionTypeToString(OBCameraDistortionModel model) {
     }
 }
 
-viam::sdk::ProtoStruct getOrbbecSDKVersion(std::string const& command) {
+inline viam::sdk::ProtoStruct getOrbbecSDKVersion(std::string const& command) {
     viam::sdk::ProtoStruct resp;
     std::stringstream ss;
     ss << ob::Version::getMajor() << "." << ob::Version::getMinor() << "." << ob::Version::getPatch();

@@ -1376,7 +1376,6 @@ vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filte
         vsdk::Camera::image_collection response;
         std::shared_ptr<ob::Frame> color = nullptr;
         std::shared_ptr<ob::Frame> depth = nullptr;
-        uint64_t nowUs = getNowUs();
         std::optional<DeviceFormat> const device_format_opt = configuredDeviceFormat(serial_number);
 
         if (should_process_color) {
@@ -1678,7 +1677,9 @@ vsdk::Camera::point_cloud Orbbec::get_point_cloud(std::string mime_type, const v
             // If the environment variable is not set, use the current working directory
             // to store the PCD file
             std::stringstream outfile_name;
-            std::string viam_module_data = std::getenv("VIAM_MODULE_DATA");
+            // getenv returns nullptr when the variable is unset, and a std::string can't be built from nullptr.
+            const char* viam_module_data_env = std::getenv("VIAM_MODULE_DATA");
+            std::string viam_module_data = viam_module_data_env != nullptr ? viam_module_data_env : "";
             if (!viam_module_data.empty()) {
                 std::filesystem::path dir_path(viam_module_data);
                 if (std::filesystem::exists(dir_path) && std::filesystem::is_directory(dir_path)) {
