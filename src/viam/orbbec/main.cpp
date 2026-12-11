@@ -12,28 +12,30 @@
 
 namespace vsdk = ::viam::sdk;
 
-std::vector<std::shared_ptr<vsdk::ModelRegistration>> create_all_model_registrations(std::shared_ptr<ob::Context> ctx) {
+std::vector<std::shared_ptr<vsdk::ModelRegistration>> create_all_model_registrations(const std::shared_ptr<ob::Context>& ctx) {
     std::vector<std::shared_ptr<vsdk::ModelRegistration>> registrations;
 
     registrations.push_back(std::make_shared<vsdk::ModelRegistration>(
         vsdk::API::get<vsdk::Camera>(),
         orbbec::Orbbec::model_astra2,
-        [ctx](vsdk::Dependencies deps, vsdk::ResourceConfig config) {
-            return std::make_unique<orbbec::Orbbec>(std::move(deps), std::move(config), ctx);
+        [ctx](const vsdk::Dependencies& deps, const vsdk::ResourceConfig& config) {
+            return std::make_unique<orbbec::Orbbec>(deps, config, ctx);
         },
         orbbec::Orbbec::validateAstra2));
     registrations.push_back(std::make_shared<vsdk::ModelRegistration>(
         vsdk::API::get<vsdk::Camera>(),
         orbbec::Orbbec::model_gemini_335le,
-        [ctx](vsdk::Dependencies deps, vsdk::ResourceConfig config) {
-            return std::make_unique<orbbec::Orbbec>(std::move(deps), std::move(config), ctx);
+        [ctx](const vsdk::Dependencies& deps, const vsdk::ResourceConfig& config) {
+            return std::make_unique<orbbec::Orbbec>(deps, config, ctx);
         },
         orbbec::Orbbec::validateGemini335Le));
 
-    registrations.push_back(std::make_shared<vsdk::ModelRegistration>(
-        vsdk::API::get<vsdk::Discovery>(), discovery::OrbbecDiscovery::model, [ctx](vsdk::Dependencies deps, vsdk::ResourceConfig config) {
-            return std::make_unique<discovery::OrbbecDiscovery>(std::move(deps), std::move(config), ctx);
-        }));
+    registrations.push_back(
+        std::make_shared<vsdk::ModelRegistration>(vsdk::API::get<vsdk::Discovery>(),
+                                                  discovery::OrbbecDiscovery::model,
+                                                  [ctx](const vsdk::Dependencies& deps, const vsdk::ResourceConfig& config) {
+                                                      return std::make_unique<discovery::OrbbecDiscovery>(deps, config, ctx);
+                                                  }));
 
     // Return the registrations
     return registrations;
@@ -63,14 +65,14 @@ int serve(int argc, char** argv) try {
 
     return EXIT_SUCCESS;
 } catch (const std::exception& ex) {
-    std::cerr << "ERROR: A std::exception was thrown from `serve`: " << ex.what() << std::endl;
+    std::cerr << "ERROR: A std::exception was thrown from `serve`: " << ex.what() << "\n";
     return EXIT_FAILURE;
 } catch (...) {
-    std::cerr << "ERROR: An unknown exception was thrown from `serve`" << std::endl;
+    std::cerr << "ERROR: An unknown exception was thrown from `serve`" << "\n";
     return EXIT_FAILURE;
 }
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[]) try {
     std::cout << "Orbbec C++ SDK version: " << ob::Version::getMajor() << "." << ob::Version::getMinor() << "." << ob::Version::getPatch()
               << "\n";
     const std::string usage = "usage: orbbec /path/to/unix/socket";
@@ -81,4 +83,7 @@ int main(int argc, char* argv[]) {
     }
 
     return serve(argc, argv);
-};
+} catch (...) {
+    // serve() catches its own exceptions, so this only covers the setup above it.
+    return EXIT_FAILURE;
+}

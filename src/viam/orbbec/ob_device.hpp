@@ -35,6 +35,6 @@ struct ViamOBDevice {
     uint64_t lastTimestampLogTime{};
 };
 
-void printDeviceInfo(const std::shared_ptr<ob::DeviceInfo> info);
+void printDeviceInfo(const std::shared_ptr<ob::DeviceInfo>& info);
 
 }  // namespace orbbec

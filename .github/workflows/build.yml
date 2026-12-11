@@ -5,6 +5,12 @@ on:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
+    inputs:
+      no-tidy:
+        description: "Skip clang-tidy (the Linux amd64 build runs about 2x faster)"
+        type: boolean
+        default: false
 
 # Same steps and build environments as publish.yml, so PRs exercise the release path.
 jobs:
@@ -33,12 +39,18 @@ jobs:
           - os: ubuntu-22.04
             container:
               image: ghcr.io/viamrobotics/cpp-sdk-conan-ubuntu:jammy
+            # clang-tidy runs on this build only. Its findings don't depend on the platform, so
+            # one build is enough.
+            clang-tidy: true
           - os: ubuntu-22.04-arm
             container:
               image: ghcr.io/viamrobotics/cpp-sdk-conan-ubuntu:jammy
 
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
+    env:
+      # Passed to make, which passes it to conan. inputs.no-tidy is only set on a manual run.
+      CLANG_TIDY: ${{ (matrix.clang-tidy && !inputs.no-tidy) && 'True' || 'False' }}
 
     steps:
       - name: Install Git LFS
@@ -52,6 +64,19 @@ jobs:
 
       - name: Set up build environment
         run: make setup
+
+      # Ubuntu 22.04 doesn't package clang-tidy 19, so it comes from LLVM's own apt repository.
+      # Keep the version in step with clang-format-19 in lint.yml.
+      - name: Install clang-tidy
+        if: env.CLANG_TIDY == 'True'
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl
+          install -d /etc/apt/keyrings
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/keyrings/llvm.asc
+          echo "deb [signed-by=/etc/apt/keyrings/llvm.asc] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-19 main" > /etc/apt/sources.list.d/llvm.list
+          apt-get update
+          apt-get install -y clang-tidy-19
 
       - name: Build module
         run: make module.tar.gz

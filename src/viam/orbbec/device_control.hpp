@@ -136,7 +136,7 @@ inline std::string distortionTypeToString(OBCameraDistortionModel model) {
     }
 }
 
-viam::sdk::ProtoStruct getOrbbecSDKVersion(std::string const& command) {
+inline viam::sdk::ProtoStruct getOrbbecSDKVersion(std::string const& command) {
     viam::sdk::ProtoStruct resp;
     std::stringstream ss;
     ss << ob::Version::getMajor() << "." << ob::Version::getMinor() << "." << ob::Version::getPatch();
@@ -163,11 +163,13 @@ viam::sdk::ProtoStruct getDeviceInfo(std::shared_ptr<DeviceT>& device, std::stri
 }
 
 template <typename DeviceT>
-viam::sdk::ProtoStruct getDeviceProperty(std::shared_ptr<DeviceT> device, viam::sdk::ProtoValue const& value, std::string const& command) {
+viam::sdk::ProtoStruct getDeviceProperty(const std::shared_ptr<DeviceT>& device,
+                                         viam::sdk::ProtoValue const& value,
+                                         std::string const& command) {
     if (!value.template is_a<std::string>()) {
         return {{"error", "value must be a struct"}};
     }
-    std::string property = value.template get_unchecked<std::string>();
+    const std::string& property = value.template get_unchecked<std::string>();
     uint32_t size = device->getSupportedPropertyCount();
     for (uint32_t i = 0; i < size; i++) {
         OBPropertyItem property_item = device->getSupportedProperty(i);
@@ -259,7 +261,7 @@ viam::sdk::ProtoStruct setDeviceProperty(std::shared_ptr<DeviceT> device,
 
 // Get property list
 template <typename DeviceT>
-viam::sdk::ProtoStruct getDeviceProperties(std::shared_ptr<DeviceT> device,
+viam::sdk::ProtoStruct getDeviceProperties(const std::shared_ptr<DeviceT>& device,
                                            std::string const& command,
                                            std::unordered_set<std::string> const& filter = {}) {
     viam::sdk::ProtoStruct properties;
@@ -275,7 +277,7 @@ viam::sdk::ProtoStruct getDeviceProperties(std::shared_ptr<DeviceT> device,
 }
 
 template <typename DeviceT>
-viam::sdk::ProtoStruct setDeviceProperties(std::shared_ptr<DeviceT> device,
+viam::sdk::ProtoStruct setDeviceProperties(const std::shared_ptr<DeviceT>& device,
                                            const viam::sdk::ProtoValue& properties,
                                            std::string const& command) {
     if (!properties.template is_a<viam::sdk::ProtoStruct>()) {
@@ -323,7 +325,7 @@ std::string getCurrentDepthWorkMode(std::shared_ptr<DeviceT> device) {
 }
 
 template <typename FilterT>
-viam::sdk::ProtoStruct getFilterInfo(std::shared_ptr<FilterT> filter) {
+viam::sdk::ProtoStruct getFilterInfo(const std::shared_ptr<FilterT>& filter) {
     viam::sdk::ProtoStruct filterInfo;
     filterInfo["enabled"] = filter->isEnabled();
     auto configSchemaVec = filter->getConfigSchemaVec();
@@ -390,7 +392,7 @@ viam::sdk::ProtoStruct setRecommendedPostProcessDepthFilters(std::unique_ptr<Via
     auto device = dev->device;
     auto depthSensor = device->getSensor(OB_SENSOR_DEPTH);
     auto depthFilterList = depthSensor->createRecommendedFilters();
-    dev->postProcessDepthFilters = depthFilterList;
+    dev->postProcessDepthFilters = std::move(depthFilterList);
 
     return filterListToProtoStruct(dev->postProcessDepthFilters);
 }
@@ -527,13 +529,13 @@ viam::sdk::ProtoStruct setDepthUnit(std::shared_ptr<DeviceT>& device, viam::sdk:
     } catch (ob::Error& e) {
         std::stringstream error_ss;
         error_ss << "function:" << e.getFunction() << "\nargs:" << e.getArgs() << "\nmessage:" << e.what()
-                 << "\ntype:" << e.getExceptionType() << std::endl;
+                 << "\ntype:" << e.getExceptionType() << "\n";
         return {{"error", error_ss.str()}};
     }
 }
 
 template <typename PipelineT, typename VideoStreamProfileT>
-viam::sdk::ProtoStruct getCameraParams(std::shared_ptr<PipelineT> pipe) {
+viam::sdk::ProtoStruct getCameraParams(const std::shared_ptr<PipelineT>& pipe) {
     if (pipe == nullptr) {
         return {{"error", "pipe is null"}};
     }
@@ -589,7 +591,7 @@ viam::sdk::ProtoStruct getCameraParams(std::shared_ptr<PipelineT> pipe) {
 }
 
 template <typename DeviceT>
-viam::sdk::ProtoStruct getCameraTemperature(std::shared_ptr<DeviceT> device, std::string const& command) {
+viam::sdk::ProtoStruct getCameraTemperature(const std::shared_ptr<DeviceT>& device, std::string const& command) {
     if (!device) {
         return {{"error", "Device not found."}};
     }

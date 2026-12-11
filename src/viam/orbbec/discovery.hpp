@@ -10,8 +10,8 @@ namespace discovery {
 
 class OrbbecDiscovery : public viam::sdk::Discovery {
    public:
-    explicit OrbbecDiscovery(viam::sdk::Dependencies dependencies,
-                             viam::sdk::ResourceConfig configuration,
+    explicit OrbbecDiscovery(const viam::sdk::Dependencies& dependencies,
+                             const viam::sdk::ResourceConfig& configuration,
                              std::shared_ptr<ob::Context> ctx);
     std::vector<viam::sdk::ResourceConfig> discover_resources(const viam::sdk::ProtoStruct& extra) override;
     viam::sdk::ProtoStruct do_command(const viam::sdk::ProtoStruct& command) override;

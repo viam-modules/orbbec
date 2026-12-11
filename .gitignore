@@ -8,3 +8,4 @@ module.tar.gz
 OrbbecSDK_*
 CMakeUserPresets.json
 .VIAM_RELOAD_ARCHIVE.tar.gz
+tidy.log

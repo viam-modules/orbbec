@@ -33,8 +33,8 @@ size_t writeFileCallback(void* contents, size_t size, size_t nmemb, void* userp)
 
 // Main firmware update function
 void updateFirmware(std::unique_ptr<ViamOBDevice>& my_dev,
-                    std::shared_ptr<ob::Context> ctx,
-                    const std::string& firmware_url,
+                    const std::shared_ptr<ob::Context>& ctx,
+                    const std::string& firmwareUrl,
                     viam::sdk::LogSource& logger);
 
 }  // namespace firmware

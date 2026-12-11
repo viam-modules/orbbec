@@ -10,6 +10,13 @@ project(viam-orbbec
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/src/cmake")
 
+# - `VIAM_ORBBEC_CLANG_TIDY`
+#
+# This causes the module to run clang-tidy with the options specified in
+# the .clang-tidy file.
+#
+option(VIAM_ORBBEC_CLANG_TIDY "Run the clang-tidy linter" OFF)
+
 # Here we set the rpath to accomodate the deployment case, a directory containing
 # ├── bin
 # │   └── orbbec-module
@@ -39,6 +46,17 @@ target_include_directories(orbbec-module PRIVATE src)
 
 target_compile_features(orbbec-cli PRIVATE cxx_std_20)
 target_compile_features(orbbec-module PRIVATE cxx_std_20)
+
+# clang-tidy runs on orbbec-module only; orbbec-cli is a debugging tool and is not linted.
+# clang-tidy finds the .clang-tidy file in the repository root on its own, by searching up from
+# each source file.
+if (VIAM_ORBBEC_CLANG_TIDY)
+  find_program(CLANG_TIDY_EXE NAMES "clang-tidy-19" "clang-tidy")
+  if (NOT CLANG_TIDY_EXE)
+    message(FATAL_ERROR "VIAM_ORBBEC_CLANG_TIDY is ON but clang-tidy was not found. Install it, or set CLANG_TIDY_EXE to its path.")
+  endif()
+  set_target_properties(orbbec-module PROPERTIES CXX_CLANG_TIDY "${CLANG_TIDY_EXE}")
+endif()
 
 if (APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "14.5")

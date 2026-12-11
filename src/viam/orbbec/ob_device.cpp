@@ -26,7 +26,7 @@ ViamOBDevice::~ViamOBDevice() {
     std::cout << "deleting ViamOBDevice " << serialNumber << "\n";
 }
 
-void printDeviceInfo(const std::shared_ptr<ob::DeviceInfo> info) {
+void printDeviceInfo(const std::shared_ptr<ob::DeviceInfo>& info) {
     VIAM_SDK_LOG(info) << "DeviceInfo:\n"
                        << "  Name:              " << info->name() << "\n"
                        << "  Serial Number:     " << info->serialNumber() << "\n"

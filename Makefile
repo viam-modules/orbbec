@@ -30,6 +30,11 @@ else
 	CONAN_PROFILE ?= default
 endif
 
+# Set CLANG_TIDY=True (e.g. `make build CLANG_TIDY=True`) to run clang-tidy on the module as it
+# builds. Any finding fails the build. Needs clang-tidy on the PATH.
+CLANG_TIDY ?= False
+export CLANG_TIDY
+
 .PHONY: build lint setup conan-pkg integration-test-playback
 
 build: $(BIN)
@@ -89,6 +94,7 @@ else
 	conan create . \
 	-pr:a $(CONAN_PROFILE) \
 	-o:a "viam-cpp-sdk/*:shared=False" \
+	-o "&:clang_tidy=$(CLANG_TIDY)" \
 	-s:a build_type=Release \
 	-s:a compiler.cppstd=20 \
 	--build=missing

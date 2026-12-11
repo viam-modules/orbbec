@@ -20,7 +20,7 @@ namespace orbbec {
 
 class Orbbec final : public viam::sdk::Camera {
    public:
-    Orbbec(viam::sdk::Dependencies deps, viam::sdk::ResourceConfig cfg, std::shared_ptr<ob::Context> ctx);
+    Orbbec(const viam::sdk::Dependencies& deps, const viam::sdk::ResourceConfig& cfg, std::shared_ptr<ob::Context> ctx);
     ~Orbbec();
     viam::sdk::ProtoStruct do_command(const viam::sdk::ProtoStruct& command) override;
     viam::sdk::ProtoStruct get_status() override;
@@ -40,7 +40,8 @@ class Orbbec final : public viam::sdk::Camera {
     std::mutex serial_number_mu_;
     std::string serial_number_;
     std::optional<OrbbecModelConfig> model_config_;
-    static std::unique_ptr<ObResourceConfig> configure(viam::sdk::Dependencies const& deps, viam::sdk::ResourceConfig const& cfg);
+    static std::unique_ptr<ObResourceConfig> configure(viam::sdk::Dependencies const& dependencies,
+                                                       viam::sdk::ResourceConfig const& configuration);
     static void validate_sensor(std::pair<std::string, viam::sdk::ProtoValue> const& sensor_pair, const OrbbecModelConfig& modelConfig);
 
     // Create a config for hardware depth-to-color alignment
