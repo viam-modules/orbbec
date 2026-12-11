@@ -23,7 +23,7 @@ class orbbec(ConanFile):
     default_options = {"clang_tidy": False}
 
     def export_sources(self):
-        for pat in ["CMakeLists.txt", "LICENSE", "src/*", "meta.json", "*.sh", "99-obsensor-libusb.rules"]:
+        for pat in ["CMakeLists.txt", "LICENSE", ".clang-tidy", "src/*", "meta.json", "*.sh", "99-obsensor-libusb.rules"]:
             copy(self, pat, self.recipe_folder, self.export_sources_folder)
 
     def set_version(self):

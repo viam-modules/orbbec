@@ -3,6 +3,8 @@
 # bugprone-easily-swappable-parameters: This warning is loud with no clear advice on how to fix the potential problem
 # bugprone-macro-parentheses: Can break with boost macros
 # bugprone-throwing-static-initialization: This flags every global std::string constant, with no practical fix
+# clang-analyzer-optin.cplusplus.VirtualCall: This flags a virtual call in a constructor inside the Orbbec SDK's own
+#   Filter.hpp, which we can't change or NOLINT
 # concurrency-mt-unsafe: This flags every getenv call, but they are only unsafe alongside setenv, which we never call
 #
 # Check families not enabled:
@@ -24,6 +26,7 @@ Checks: >
   -bugprone-easily-swappable-parameters,
   -bugprone-macro-parentheses,
   -bugprone-throwing-static-initialization,
+  -clang-analyzer-optin.cplusplus.VirtualCall,
   -concurrency-mt-unsafe,
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/src/viam/'
