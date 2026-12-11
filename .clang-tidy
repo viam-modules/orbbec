@@ -1,0 +1,27 @@
+# Globally Disabled checks:
+#
+# bugprone-easily-swappable-parameters: This warning is loud with no clear advice on how to fix the potential problem
+# bugprone-macro-parentheses: Can break with boost macros
+# bugprone-throwing-static-initialization: This flags every global std::string constant, with no practical fix
+#
+# Check families not enabled:
+#
+# cert-*: The findings here are almost all aliases of bugprone checks that are already enabled
+# misc-*: Mostly const-correctness and internal-linkage style lints, not defects
+# portability-*: This only complains about #pragma once, which we use on purpose
+# readability-*: Style lints, not defects
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  concurrency-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-macro-parentheses,
+  -bugprone-throwing-static-initialization,
+WarningsAsErrors: '*'
+HeaderFilterRegex: '/src/viam/'
+FormatStyle: none
+CheckOptions:
+  - key: performance-move-const-arg.CheckTriviallyCopyableMove
+    value: false
