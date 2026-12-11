@@ -65,10 +65,10 @@ int serve(int argc, char** argv) try {
 
     return EXIT_SUCCESS;
 } catch (const std::exception& ex) {
-    std::cerr << "ERROR: A std::exception was thrown from `serve`: " << ex.what() << std::endl;
+    std::cerr << "ERROR: A std::exception was thrown from `serve`: " << ex.what() << "\n";
     return EXIT_FAILURE;
 } catch (...) {
-    std::cerr << "ERROR: An unknown exception was thrown from `serve`" << std::endl;
+    std::cerr << "ERROR: An unknown exception was thrown from `serve`" << "\n";
     return EXIT_FAILURE;
 }
 

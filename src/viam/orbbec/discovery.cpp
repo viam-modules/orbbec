@@ -27,7 +27,7 @@ std::vector<vsdk::ResourceConfig> OrbbecDiscovery::discover_resources(const vsdk
     try {
         // Use SDK's native device discovery (works for both USB and network devices)
         std::shared_ptr<ob::DeviceList> devList = ob_ctx_->queryDeviceList();
-        int devCount = devList->getCount();
+        uint32_t devCount = devList->getCount();
 
         if (devCount == 0) {
             VIAM_RESOURCE_LOG(warn) << "No Orbbec devices found during discovery";

@@ -371,7 +371,7 @@ std::vector<std::uint8_t> RGBPointsToPCD(const std::shared_ptr<ob::Frame>& frame
 }
 
 void printDeviceList(const std::shared_ptr<ob::DeviceList>& devList) {
-    int devCount = devList->getCount();
+    uint32_t devCount = devList->getCount();
     for (size_t i = 0; i < devCount; i++) {
         VIAM_SDK_LOG(info) << "DeviceListElement:" << i;
         VIAM_SDK_LOG(info) << "  Name:              " << devList->name(i);
@@ -837,7 +837,7 @@ void configureDevice(std::string serialNumber, OrbbecModelConfig const& modelCon
         buffer << service_name << ": unable to configure device " << serialNumber << " - no valid stream configuration found";
         throw std::runtime_error(buffer.str());
     }
-    my_dev->config = config;
+    my_dev->config = std::move(config);
 }
 
 void startDevice(std::string serialNumber, OrbbecModelConfig const& modelConfig) {
@@ -1645,8 +1645,7 @@ vsdk::Camera::point_cloud Orbbec::get_point_cloud(std::string mime_type, const v
                 outfile_name << "pointcloud_" << timestamp << ".pcd";
             }
             std::ofstream outfile(outfile_name.str(), std::ios::out | std::ios::binary);
-            outfile.write(reinterpret_cast<const char*>(data.data()), data.size());
-
+            outfile.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
             std::filesystem::path file_path(outfile_name.str());
             std::filesystem::path absolute_path = std::filesystem::absolute(file_path);
             std::string absolute_path_str = absolute_path.string();
@@ -1728,7 +1727,7 @@ void registerDevice(std::string serialNumber, std::shared_ptr<ob::Device> dev) {
 
 void deviceChangedCallback(const std::shared_ptr<ob::DeviceList>& removedList, const std::shared_ptr<ob::DeviceList>& addedList) {
     try {
-        int devCount = removedList->getCount();
+        uint32_t devCount = removedList->getCount();
         printDeviceList(removedList);
         for (size_t i = 0; i < devCount; i++) {
             if (i == 0) {
@@ -1775,7 +1774,7 @@ void deviceChangedCallback(const std::shared_ptr<ob::DeviceList>& removedList, c
     } catch (ob::Error& e) {
         VIAM_SDK_LOG(error) << "setDeviceChangedCallback\n"
                             << "function:" << e.getFunction() << "\nargs:" << e.getArgs() << "\nname:" << e.getName()
-                            << "\nmessage:" << e.what() << "\ntype:" << e.getExceptionType() << std::endl;
+                            << "\nmessage:" << e.what() << "\ntype:" << e.getExceptionType() << "\n";
     }
 }
 
@@ -1855,7 +1854,7 @@ void startOrbbecSDK(ob::Context& ctx) {
     try {
         // Use SDK's native device discovery (works for both USB and network devices)
         std::shared_ptr<ob::DeviceList> devList = ctx.queryDeviceList();
-        int devCount = devList->getCount();
+        uint32_t devCount = devList->getCount();
 
         if (devCount == 0) {
             VIAM_SDK_LOG(warn) << "No Orbbec devices found";

@@ -169,7 +169,7 @@ viam::sdk::ProtoStruct getDeviceProperty(const std::shared_ptr<DeviceT>& device,
     if (!value.template is_a<std::string>()) {
         return {{"error", "value must be a struct"}};
     }
-    std::string property = value.template get_unchecked<std::string>();
+    const std::string& property = value.template get_unchecked<std::string>();
     uint32_t size = device->getSupportedPropertyCount();
     for (uint32_t i = 0; i < size; i++) {
         OBPropertyItem property_item = device->getSupportedProperty(i);
@@ -392,7 +392,7 @@ viam::sdk::ProtoStruct setRecommendedPostProcessDepthFilters(std::unique_ptr<Via
     auto device = dev->device;
     auto depthSensor = device->getSensor(OB_SENSOR_DEPTH);
     auto depthFilterList = depthSensor->createRecommendedFilters();
-    dev->postProcessDepthFilters = depthFilterList;
+    dev->postProcessDepthFilters = std::move(depthFilterList);
 
     return filterListToProtoStruct(dev->postProcessDepthFilters);
 }
@@ -529,7 +529,7 @@ viam::sdk::ProtoStruct setDepthUnit(std::shared_ptr<DeviceT>& device, viam::sdk:
     } catch (ob::Error& e) {
         std::stringstream error_ss;
         error_ss << "function:" << e.getFunction() << "\nargs:" << e.getArgs() << "\nmessage:" << e.what()
-                 << "\ntype:" << e.getExceptionType() << std::endl;
+                 << "\ntype:" << e.getExceptionType() << "\n";
         return {{"error", error_ss.str()}};
     }
 }
