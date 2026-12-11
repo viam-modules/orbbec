@@ -20,7 +20,7 @@ namespace orbbec {
 
 class Orbbec final : public viam::sdk::Camera {
    public:
-    Orbbec(viam::sdk::Dependencies deps, viam::sdk::ResourceConfig cfg, std::shared_ptr<ob::Context> ctx);
+    Orbbec(const viam::sdk::Dependencies& deps, const viam::sdk::ResourceConfig& cfg, std::shared_ptr<ob::Context> ctx);
     ~Orbbec();
     viam::sdk::ProtoStruct do_command(const viam::sdk::ProtoStruct& command) override;
     viam::sdk::ProtoStruct get_status() override;

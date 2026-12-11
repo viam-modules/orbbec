@@ -163,7 +163,9 @@ viam::sdk::ProtoStruct getDeviceInfo(std::shared_ptr<DeviceT>& device, std::stri
 }
 
 template <typename DeviceT>
-viam::sdk::ProtoStruct getDeviceProperty(std::shared_ptr<DeviceT> device, viam::sdk::ProtoValue const& value, std::string const& command) {
+viam::sdk::ProtoStruct getDeviceProperty(const std::shared_ptr<DeviceT>& device,
+                                         viam::sdk::ProtoValue const& value,
+                                         std::string const& command) {
     if (!value.template is_a<std::string>()) {
         return {{"error", "value must be a struct"}};
     }
@@ -259,7 +261,7 @@ viam::sdk::ProtoStruct setDeviceProperty(std::shared_ptr<DeviceT> device,
 
 // Get property list
 template <typename DeviceT>
-viam::sdk::ProtoStruct getDeviceProperties(std::shared_ptr<DeviceT> device,
+viam::sdk::ProtoStruct getDeviceProperties(const std::shared_ptr<DeviceT>& device,
                                            std::string const& command,
                                            std::unordered_set<std::string> const& filter = {}) {
     viam::sdk::ProtoStruct properties;
@@ -275,7 +277,7 @@ viam::sdk::ProtoStruct getDeviceProperties(std::shared_ptr<DeviceT> device,
 }
 
 template <typename DeviceT>
-viam::sdk::ProtoStruct setDeviceProperties(std::shared_ptr<DeviceT> device,
+viam::sdk::ProtoStruct setDeviceProperties(const std::shared_ptr<DeviceT>& device,
                                            const viam::sdk::ProtoValue& properties,
                                            std::string const& command) {
     if (!properties.template is_a<viam::sdk::ProtoStruct>()) {
@@ -323,7 +325,7 @@ std::string getCurrentDepthWorkMode(std::shared_ptr<DeviceT> device) {
 }
 
 template <typename FilterT>
-viam::sdk::ProtoStruct getFilterInfo(std::shared_ptr<FilterT> filter) {
+viam::sdk::ProtoStruct getFilterInfo(const std::shared_ptr<FilterT>& filter) {
     viam::sdk::ProtoStruct filterInfo;
     filterInfo["enabled"] = filter->isEnabled();
     auto configSchemaVec = filter->getConfigSchemaVec();
@@ -533,7 +535,7 @@ viam::sdk::ProtoStruct setDepthUnit(std::shared_ptr<DeviceT>& device, viam::sdk:
 }
 
 template <typename PipelineT, typename VideoStreamProfileT>
-viam::sdk::ProtoStruct getCameraParams(std::shared_ptr<PipelineT> pipe) {
+viam::sdk::ProtoStruct getCameraParams(const std::shared_ptr<PipelineT>& pipe) {
     if (pipe == nullptr) {
         return {{"error", "pipe is null"}};
     }
@@ -589,7 +591,7 @@ viam::sdk::ProtoStruct getCameraParams(std::shared_ptr<PipelineT> pipe) {
 }
 
 template <typename DeviceT>
-viam::sdk::ProtoStruct getCameraTemperature(std::shared_ptr<DeviceT> device, std::string const& command) {
+viam::sdk::ProtoStruct getCameraTemperature(const std::shared_ptr<DeviceT>& device, std::string const& command) {
     if (!device) {
         return {{"error", "Device not found."}};
     }

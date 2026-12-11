@@ -188,7 +188,7 @@ std::string formatError(Args&&... args) {
 }
 
 // Get the best available timestamp for a frame (Global > System)
-uint64_t getBestTimestampUs(std::shared_ptr<ob::Frame> frame) {
+uint64_t getBestTimestampUs(const std::shared_ptr<ob::Frame>& frame) {
     if (frame == nullptr) {
         return 0;
     }
@@ -204,7 +204,7 @@ uint64_t getBestTimestampUs(std::shared_ptr<ob::Frame> frame) {
 
 // Replayed frames carry the recording's timestamps, which the frame age checks would reject. Shift
 // them to the current time, re-anchoring on the first frame and each time the recording loops.
-void anchorPlaybackTimestamps(std::shared_ptr<ob::Frame> frame) {
+void anchorPlaybackTimestamps(const std::shared_ptr<ob::Frame>& frame) {
     const auto nowUs = static_cast<std::int64_t>(getNowUs());
     const auto recordedUs = static_cast<std::int64_t>(frame->getSystemTimeStampUs());
     const std::int64_t driftUs = nowUs - (recordedUs + playbackTimestampOffsetUs());
@@ -214,7 +214,7 @@ void anchorPlaybackTimestamps(std::shared_ptr<ob::Frame> frame) {
 }
 
 // Validate color frame format and timestamp
-void validateColorFrame(std::shared_ptr<ob::Frame> color,
+void validateColorFrame(const std::shared_ptr<ob::Frame>& color,
                         const std::optional<DeviceFormat>& device_format_opt,
                         const OrbbecModelConfig& modelConfig) {
     if (color == nullptr) {
@@ -251,7 +251,7 @@ void validateColorFrame(std::shared_ptr<ob::Frame> color,
 }
 
 // Validate depth frame format and timestamp
-void validateDepthFrame(std::shared_ptr<ob::Frame> depth,
+void validateDepthFrame(const std::shared_ptr<ob::Frame>& depth,
                         const std::optional<DeviceFormat>& device_format_opt,
                         const OrbbecModelConfig& modelConfig) {
     if (depth == nullptr) {
@@ -288,7 +288,7 @@ void validateDepthFrame(std::shared_ptr<ob::Frame> depth,
 }
 
 // Encode color frame to raw_image
-vsdk::Camera::raw_image encodeColorFrame(std::shared_ptr<ob::Frame> color) {
+vsdk::Camera::raw_image encodeColorFrame(const std::shared_ptr<ob::Frame>& color) {
     vsdk::Camera::raw_image image;
     image.source_name = kColorSourceName;
 
@@ -314,7 +314,7 @@ vsdk::Camera::raw_image encodeColorFrame(std::shared_ptr<ob::Frame> color) {
 
 }  // anonymous namespace
 
-std::vector<std::uint8_t> RGBPointsToPCD(std::shared_ptr<ob::Frame> frame, float scale) {
+std::vector<std::uint8_t> RGBPointsToPCD(const std::shared_ptr<ob::Frame>& frame, float scale) {
     if (!frame->is<ob::PointsFrame>()) {
         throw std::invalid_argument("RGBPointsToPCD: frame is not a points frame");
     }
@@ -385,9 +385,9 @@ void printDeviceList(const std::shared_ptr<ob::DeviceList>& devList) {
 
 // check if the given stream profiles support hardware depth-to-color
 // alignment
-bool checkIfSupportHWD2CAlign(std::shared_ptr<ob::Pipeline> pipe,
+bool checkIfSupportHWD2CAlign(const std::shared_ptr<ob::Pipeline>& pipe,
                               std::shared_ptr<ob::StreamProfile> colorStreamProfile,
-                              std::shared_ptr<ob::StreamProfile> depthStreamProfile) {
+                              const std::shared_ptr<ob::StreamProfile>& depthStreamProfile) {
     auto hwD2CSupportedDepthStreamProfiles = pipe->getD2CDepthProfileList(colorStreamProfile, ALIGN_D2C_HW_MODE);
     if (hwD2CSupportedDepthStreamProfiles->count() == 0) {
         return false;
@@ -414,7 +414,7 @@ bool checkIfSupportHWD2CAlign(std::shared_ptr<ob::Pipeline> pipe,
 }
 
 // Helper function to check if a video stream profile matches the given resolution and format
-bool profileMatchesSpec(std::shared_ptr<ob::VideoStreamProfile> vsp,
+bool profileMatchesSpec(const std::shared_ptr<ob::VideoStreamProfile>& vsp,
                         std::optional<DeviceResolution> deviceRes,
                         std::optional<DeviceFormat> deviceFormat,
                         const OrbbecModelConfig& modelConfig,
@@ -449,9 +449,9 @@ bool profileMatchesSpec(std::shared_ptr<ob::VideoStreamProfile> vsp,
 
 // Helper function to find matching stream profiles
 std::pair<std::shared_ptr<ob::StreamProfile>, std::shared_ptr<ob::StreamProfile>> findMatchingProfiles(
-    std::shared_ptr<ob::Pipeline> pipe,
+    const std::shared_ptr<ob::Pipeline>& pipe,
     std::optional<DeviceResolution> deviceRes,
-    std::optional<DeviceFormat> deviceFormat,
+    const std::optional<DeviceFormat>& deviceFormat,
     const OrbbecModelConfig& modelConfig) {
     auto colorStreamProfiles = pipe->getStreamProfileList(OB_SENSOR_COLOR);
     auto depthStreamProfiles = pipe->getStreamProfileList(OB_SENSOR_DEPTH);
@@ -505,7 +505,7 @@ std::string buildProfileErrorMsg(bool isColor, std::optional<DeviceResolution> d
 }
 
 // create a config for software depth-to-color alignment with specified resolution/format
-std::shared_ptr<ob::Config> createSwD2CAlignConfig(std::shared_ptr<ob::Pipeline> pipe,
+std::shared_ptr<ob::Config> createSwD2CAlignConfig(const std::shared_ptr<ob::Pipeline>& pipe,
                                                    std::optional<DeviceResolution> deviceRes,
                                                    std::optional<DeviceFormat> deviceFormat,
                                                    const OrbbecModelConfig& modelConfig) {
@@ -542,7 +542,7 @@ std::shared_ptr<ob::Config> createSwD2CAlignConfig(std::shared_ptr<ob::Pipeline>
 }
 
 // create a config for hardware depth-to-color alignment
-std::shared_ptr<ob::Config> createHwD2CAlignConfig(std::shared_ptr<ob::Pipeline> pipe,
+std::shared_ptr<ob::Config> createHwD2CAlignConfig(const std::shared_ptr<ob::Pipeline>& pipe,
                                                    std::optional<DeviceResolution> deviceRes,
                                                    std::optional<DeviceFormat> deviceFormat,
                                                    const OrbbecModelConfig& modelConfig) {
@@ -613,7 +613,7 @@ std::shared_ptr<ob::Config> createHwD2CAlignConfig(std::shared_ptr<ob::Pipeline>
 }
 
 auto frameCallback(const std::string& serialNumber) {
-    return [serialNumber](std::shared_ptr<ob::FrameSet> frameSet) {
+    return [serialNumber](const std::shared_ptr<ob::FrameSet>& frameSet) {
         if (frameSet->getCount() != 2) {
             std::cerr << "got non 2 frame count: " << frameSet->getCount() << "\n";
             return;
@@ -671,7 +671,7 @@ auto frameCallback(const std::string& serialNumber) {
 
 // Returns a non-empty warning string if the device is on a slow USB connection, empty otherwise.
 // On Linux, enriches the message with the actual negotiated link speed read from sysfs.
-std::string buildUsbSpeedWarning(std::shared_ptr<ob::DeviceInfo> deviceInfo) {
+std::string buildUsbSpeedWarning(const std::shared_ptr<ob::DeviceInfo>& deviceInfo) {
     std::string connectionType = deviceInfo->getConnectionType();
     bool isSlowConnection = (connectionType == "USB" || connectionType == "USB1.0" || connectionType == "USB1.1" ||
                              connectionType == "USB2.0" || connectionType == "USB2.1");
@@ -873,7 +873,7 @@ void startDevice(std::string serialNumber, OrbbecModelConfig const& modelConfig)
     VIAM_SDK_LOG(info) << "Started pipeline for device " << serialNumber;
 }
 
-void stopDevice(std::string serialNumber, std::string resourceName) {
+void stopDevice(std::string serialNumber, const std::string& resourceName) {
     std::lock_guard<std::mutex> lock(devices_by_serial_mu());
 
     auto search = devices_by_serial().find(serialNumber);
@@ -1078,7 +1078,7 @@ void applyExperimentalConfig(std::unique_ptr<ViamOBDevice>& my_dev, vsdk::ProtoS
     }
 }
 
-Orbbec::Orbbec(vsdk::Dependencies deps, vsdk::ResourceConfig cfg, std::shared_ptr<ob::Context> ctx)
+Orbbec::Orbbec(const vsdk::Dependencies& deps, const vsdk::ResourceConfig& cfg, std::shared_ptr<ob::Context> ctx)
     : Camera(cfg.name()), serial_number_(getSerialNumber(cfg)), ob_ctx_(std::move(ctx)) {
     VIAM_RESOURCE_LOG(info) << "Orbbec constructor start " << serial_number_;
     auto config = configure(deps, cfg);
@@ -1786,7 +1786,7 @@ std::atomic<bool> playbackLoopShouldExit{false};
 
 // A recording stops at its end, and seeking back to the start does not resume it, so restart the
 // pipeline to keep frames coming.
-void playbackLoop(std::string serialNumber) {
+void playbackLoop(const std::string& serialNumber) {
     while (!playbackLoopShouldExit) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         if (!playbackStopped().exchange(false)) {
