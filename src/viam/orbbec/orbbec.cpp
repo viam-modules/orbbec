@@ -388,7 +388,7 @@ void printDeviceList(const std::shared_ptr<ob::DeviceList>& devList) {
 bool checkIfSupportHWD2CAlign(const std::shared_ptr<ob::Pipeline>& pipe,
                               std::shared_ptr<ob::StreamProfile> colorStreamProfile,
                               const std::shared_ptr<ob::StreamProfile>& depthStreamProfile) {
-    auto hwD2CSupportedDepthStreamProfiles = pipe->getD2CDepthProfileList(colorStreamProfile, ALIGN_D2C_HW_MODE);
+    auto hwD2CSupportedDepthStreamProfiles = pipe->getD2CDepthProfileList(std::move(colorStreamProfile), ALIGN_D2C_HW_MODE);
     if (hwD2CSupportedDepthStreamProfiles->count() == 0) {
         return false;
     }
@@ -1719,7 +1719,7 @@ void registerDevice(std::string serialNumber, std::shared_ptr<ob::Device> dev) {
     {
         std::lock_guard<std::mutex> lock(devices_by_serial_mu());
         std::unique_ptr<ViamOBDevice> my_dev = std::make_unique<ViamOBDevice>();
-        my_dev->device = dev;
+        my_dev->device = std::move(dev);
         my_dev->serialNumber = serialNumber;
         devices_by_serial()[serialNumber] = std::move(my_dev);
         VIAM_SDK_LOG(info) << "[registerDevice] Successfully registered device " << serialNumber;

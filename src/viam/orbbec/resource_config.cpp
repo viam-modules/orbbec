@@ -22,7 +22,10 @@ ObResourceConfig::ObResourceConfig(std::string const& serial_number,
                                    std::string const& resource_name,
                                    std::optional<DeviceResolution> device_resolution,
                                    std::optional<DeviceFormat> device_format)
-    : serial_number(serial_number), resource_name(resource_name), device_resolution(device_resolution), device_format(device_format) {}
+    : serial_number(serial_number),
+      resource_name(resource_name),
+      device_resolution(device_resolution),
+      device_format(std::move(device_format)) {}
 
 std::string ObResourceConfig::to_string() const {
     std::ostringstream os;
