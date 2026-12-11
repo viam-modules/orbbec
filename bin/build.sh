@@ -30,9 +30,13 @@ if [ "$(uname -s)" = "Darwin" ]; then
   PROFILE=./etc/conan/macos.profile
 fi
 
+# Set CLANG_TIDY=True to run clang-tidy on the module as it builds (see conanfile.py).
+CLANG_TIDY="${CLANG_TIDY:-False}"
+
 conan install . \
       -pr:a "${PROFILE}" \
       --build=missing \
+      -o "&:clang_tidy=${CLANG_TIDY}" \
       -o:a "viam-cpp-sdk/*:shared=False" \
       -s:a build_type=Release \
       -s:a compiler.cppstd=20
@@ -41,6 +45,7 @@ conan build . \
       -pr:a "${PROFILE}" \
       --output-folder=build-conan \
       --build=none \
+      -o "&:clang_tidy=${CLANG_TIDY}" \
       -o:a "viam-cpp-sdk/*:shared=False" \
       -s:a build_type=Release \
       -s:a "&:build_type=RelWithDebInfo" \

@@ -17,6 +17,11 @@ class orbbec(ConanFile):
     package_type = "application"
     settings = "os", "compiler", "build_type", "arch"
 
+    # clang_tidy turns on the VIAM_ORBBEC_CLANG_TIDY CMake option, which runs clang-tidy on the
+    # module as it builds and fails the build on any finding.
+    options = {"clang_tidy": [True, False]}
+    default_options = {"clang_tidy": False}
+
     def export_sources(self):
         for pat in ["CMakeLists.txt", "LICENSE", "src/*", "meta.json", "*.sh", "99-obsensor-libusb.rules"]:
             copy(self, pat, self.recipe_folder, self.export_sources_folder)
@@ -34,11 +39,17 @@ class orbbec(ConanFile):
         self.requires("libzip/1.11.1")
         self.requires("libpng/1.6.50")
 
+    def package_id(self):
+        # clang-tidy only checks the code, it doesn't change the binary, so a package built with
+        # it is the same package as one built without it.
+        del self.info.options.clang_tidy
+
     def validate(self):
         check_min_cppstd(self, 20)
 
     def generate(self):
         tc = CMakeToolchain(self)
+        tc.cache_variables["VIAM_ORBBEC_CLANG_TIDY"] = bool(self.options.clang_tidy)
         tc.generate()
         CMakeDeps(self).generate()
 
