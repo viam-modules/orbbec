@@ -925,7 +925,13 @@ void stopDevice(std::string serialNumber, const std::string& resourceName) {
         return;
     }
 
-    my_dev->pipe->stop();
+    // If stop fails, still mark the device stopped and clear its mapping below. Otherwise it stays
+    // marked as started, and every later startDevice for it fails with "already started".
+    try {
+        my_dev->pipe->stop();
+    } catch (const ob::Error& e) {
+        VIAM_SDK_LOG(error) << service_name << ": failed to stop pipeline for device " << serialNumber << ": " << e.what();
+    }
     my_dev->started = false;
     {
         std::lock_guard<std::mutex> lock(serial_by_resource_mu());
