@@ -19,7 +19,9 @@
 #include <viam/orbbec/orbbec_windows_registry.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -152,15 +154,31 @@ std::optional<DeviceFormat> configuredDeviceFormat(std::string const& serial_num
     return search->second.device_format;
 }
 
-void checkFirmwareVersion(const std::string& version, const std::string& minFirmwareVer, const std::string& modelName) {
-    int major = 0, minor = 0, patch = 0;
-    int requiredMajor = 0, requiredMinor = 0, requiredPatch = 0;
+// Parses a "major.minor.patch" version string into its three numbers. Any trailing text, as in a
+// beta or RC version, is ignored. A part that cannot be parsed is left at 0, as is every part after it.
+std::array<int, 3> parseVersion(const std::string& version) {
+    std::array<int, 3> parts{};
+    const char* it = version.data();
+    const char* const end = version.data() + version.size();
+    for (size_t i = 0; i < parts.size(); i++) {
+        auto [next, ec] = std::from_chars(it, end, parts[i]);
+        if (ec != std::errc{}) {
+            break;
+        }
+        it = next;
+        if (i + 1 < parts.size()) {
+            if (it == end || *it != '.') {
+                break;
+            }
+            ++it;
+        }
+    }
+    return parts;
+}
 
-    // ignore any trailing text in the case of a beta or RC version
-    sscanf(version.c_str(), "%d.%d.%d*s", &major, &minor, &patch);
-    sscanf(minFirmwareVer.c_str(), "%d.%d.%d", &requiredMajor, &requiredMinor, &requiredPatch);
-    if ((major < requiredMajor) || (major == requiredMajor && minor < requiredMinor) ||
-        (major == requiredMajor && minor == requiredMinor && patch < requiredPatch)) {
+void checkFirmwareVersion(const std::string& version, const std::string& minFirmwareVer, const std::string& modelName) {
+    // std::array compares element by element, so this is a major, then minor, then patch comparison.
+    if (parseVersion(version) < parseVersion(minFirmwareVer)) {
         throw std::runtime_error("Unsupported firmware version for " + modelName + ". Required: >= " + minFirmwareVer +
                                  ", Current: " + version + ". Call update_firmware command to upgrade.");
     }
@@ -337,7 +355,7 @@ std::vector<std::uint8_t> RGBPointsToPCD(const std::shared_ptr<ob::Frame>& frame
         auto g = static_cast<std::uint32_t>(p.g);
         auto b = static_cast<std::uint32_t>(p.b);
 
-        std::uint32_t rgb = (r << 16) | (g << 8) | b;
+        std::uint32_t rgb = (r << 16U) | (g << 8U) | b;
         pcdPoints.push_back(PointXYZRGB{p.x * scale,  //
                                         p.y * scale,  //
                                         p.z * scale,  //
@@ -612,60 +630,74 @@ std::shared_ptr<ob::Config> createHwD2CAlignConfig(const std::shared_ptr<ob::Pip
     return nullptr;
 }
 
-auto frameCallback(const std::string& serialNumber) {
-    return [serialNumber](const std::shared_ptr<ob::FrameSet>& frameSet) {
-        if (frameSet->getCount() != 2) {
-            std::cerr << "got non 2 frame count: " << frameSet->getCount() << "\n";
-            return;
-        }
-        std::shared_ptr<ob::Frame> color = frameSet->getFrame(OB_FRAME_COLOR);
-        if (color == nullptr) {
-            std::cerr << "no color frame\n" << frameSet->getCount() << "\n";
-            return;
-        }
+// Stores the latest frame set for a device. Called from frameCallback on the Orbbec SDK's thread.
+void storeFrameSet(const std::string& serialNumber, const std::shared_ptr<ob::FrameSet>& frameSet) {
+    if (frameSet->getCount() != 2) {
+        std::cerr << "got non 2 frame count: " << frameSet->getCount() << "\n";
+        return;
+    }
+    std::shared_ptr<ob::Frame> color = frameSet->getFrame(OB_FRAME_COLOR);
+    if (color == nullptr) {
+        std::cerr << "no color frame\n" << frameSet->getCount() << "\n";
+        return;
+    }
 
-        std::shared_ptr<ob::Frame> depth = frameSet->getFrame(OB_FRAME_DEPTH);
-        if (depth == nullptr) {
-            std::cerr << "no depth frame\n";
-            return;
-        }
+    std::shared_ptr<ob::Frame> depth = frameSet->getFrame(OB_FRAME_DEPTH);
+    if (depth == nullptr) {
+        std::cerr << "no depth frame\n";
+        return;
+    }
 
-        std::lock_guard<std::mutex> lock(frame_set_by_serial_mu());
-        if (playbackMode()) {
-            anchorPlaybackTimestamps(color);
-        }
-        uint64_t nowUs = getNowUs();
-        uint64_t diff = timeSinceFrameUs(nowUs, getBestTimestampUs(color));
-        if (diff > maxFrameAgeUs) {
-            std::cerr << "color frame is " << diff << "us older than now, nowUs: " << nowUs << " frameTimeUs " << getBestTimestampUs(color)
-                      << "\n";
-        }
-        diff = timeSinceFrameUs(nowUs, getBestTimestampUs(depth));
-        if (diff > maxFrameAgeUs) {
-            std::cerr << "depth frame is " << diff << "us older than now, nowUs: " << nowUs << " frameTimeUs " << getBestTimestampUs(depth)
-                      << "\n";
-        }
+    std::lock_guard<std::mutex> lock(frame_set_by_serial_mu());
+    if (playbackMode()) {
+        anchorPlaybackTimestamps(color);
+    }
+    uint64_t nowUs = getNowUs();
+    uint64_t diff = timeSinceFrameUs(nowUs, getBestTimestampUs(color));
+    if (diff > maxFrameAgeUs) {
+        std::cerr << "color frame is " << diff << "us older than now, nowUs: " << nowUs << " frameTimeUs " << getBestTimestampUs(color)
+                  << "\n";
+    }
+    diff = timeSinceFrameUs(nowUs, getBestTimestampUs(depth));
+    if (diff > maxFrameAgeUs) {
+        std::cerr << "depth frame is " << diff << "us older than now, nowUs: " << nowUs << " frameTimeUs " << getBestTimestampUs(depth)
+                  << "\n";
+    }
 
-        auto it = frame_set_by_serial().find(serialNumber);
-        if (it != frame_set_by_serial().end()) {
-            std::shared_ptr<ob::Frame> prevColor = it->second->getFrame(OB_FRAME_COLOR);
-            std::shared_ptr<ob::Frame> prevDepth = it->second->getFrame(OB_FRAME_DEPTH);
-            if (prevColor != nullptr && prevDepth != nullptr) {
-                diff = timeSinceFrameUs(getBestTimestampUs(color), getBestTimestampUs(prevColor));
-                if (diff > maxFrameAgeUs) {
-                    std::cerr << "previous color frame is " << diff
-                              << "us older than current color frame. previousUs: " << getBestTimestampUs(prevColor)
-                              << " currentUs: " << getBestTimestampUs(color) << "\n";
-                }
-                diff = timeSinceFrameUs(getBestTimestampUs(depth), getBestTimestampUs(prevDepth));
-                if (diff > maxFrameAgeUs) {
-                    std::cerr << "previous depth frame is " << diff
-                              << "us older than current depth frame. previousUs: " << getBestTimestampUs(prevDepth)
-                              << " currentUs: " << getBestTimestampUs(depth) << "\n";
-                }
+    auto it = frame_set_by_serial().find(serialNumber);
+    if (it != frame_set_by_serial().end()) {
+        std::shared_ptr<ob::Frame> prevColor = it->second->getFrame(OB_FRAME_COLOR);
+        std::shared_ptr<ob::Frame> prevDepth = it->second->getFrame(OB_FRAME_DEPTH);
+        if (prevColor != nullptr && prevDepth != nullptr) {
+            diff = timeSinceFrameUs(getBestTimestampUs(color), getBestTimestampUs(prevColor));
+            if (diff > maxFrameAgeUs) {
+                std::cerr << "previous color frame is " << diff
+                          << "us older than current color frame. previousUs: " << getBestTimestampUs(prevColor)
+                          << " currentUs: " << getBestTimestampUs(color) << "\n";
+            }
+            diff = timeSinceFrameUs(getBestTimestampUs(depth), getBestTimestampUs(prevDepth));
+            if (diff > maxFrameAgeUs) {
+                std::cerr << "previous depth frame is " << diff
+                          << "us older than current depth frame. previousUs: " << getBestTimestampUs(prevDepth)
+                          << " currentUs: " << getBestTimestampUs(depth) << "\n";
             }
         }
-        frame_set_by_serial()[serialNumber] = frameSet;
+    }
+    frame_set_by_serial()[serialNumber] = frameSet;
+}
+
+auto frameCallback(const std::string& serialNumber) {
+    // The SDK calls this on its own thread, so an exception must not escape into it. The body is
+    // wrapped in try/catch. bugprone-exception-escape still flags the lambda because it counts the
+    // string copy in the [serialNumber] capture, which happens when the lambda is created, not called.
+    return [serialNumber](const std::shared_ptr<ob::FrameSet>& frameSet) {  // NOLINT(bugprone-exception-escape)
+        try {
+            storeFrameSet(serialNumber, frameSet);
+        } catch (const std::exception& e) {
+            std::cerr << "frame callback failed: " << e.what() << "\n";
+        } catch (...) {
+            std::cerr << "frame callback failed with an unknown exception\n";
+        }
     };
 }
 
@@ -1109,7 +1141,9 @@ Orbbec::Orbbec(const vsdk::Dependencies& deps, const vsdk::ResourceConfig& cfg, 
             // Detect model and set model_config_
             std::shared_ptr<ob::DeviceInfo> deviceInfo = search->second->device->getDeviceInfo();
             model_config_ = OrbbecModelConfig::forDevice(deviceInfo->name());
-            VIAM_SDK_LOG(info) << "Detected model: " << model_config_->viam_model_suffix;
+            if (model_config_.has_value()) {
+                VIAM_SDK_LOG(info) << "Detected model: " << model_config_->viam_model_suffix;
+            }
         }
     }
 
@@ -1127,34 +1161,43 @@ Orbbec::Orbbec(const vsdk::Dependencies& deps, const vsdk::ResourceConfig& cfg, 
     VIAM_RESOURCE_LOG(info) << "Orbbec constructor end " << serial_number_;
 }
 
+// A destructor must not throw: an exception leaving it terminates the process. stopDevice calls into
+// the Orbbec SDK, which throws ob::Error, so the body is wrapped and failures are reported instead.
+// (Not a function-try-block: a destructor's function-try-block rethrows at the end of its handler.)
 Orbbec::~Orbbec() {
-    VIAM_RESOURCE_LOG(info) << "Orbbec destructor start " << serial_number_;
-    std::string prev_serial_number;
-    std::string prev_resource_name;
-    {
-        const std::lock_guard<std::mutex> lock(config_by_serial_mu());
-        if (auto const it = config_by_serial().find(serial_number_); it == config_by_serial().end()) {
-            VIAM_RESOURCE_LOG(error) << "Orbbec destructor: device with serial number " << serial_number_
-                                     << " is not in config_by_serial, skipping erase";
-        } else {
-            prev_serial_number = it->second.serial_number;
-            prev_resource_name = it->second.resource_name;
-            config_by_serial().erase(it);
+    try {
+        VIAM_RESOURCE_LOG(info) << "Orbbec destructor start " << serial_number_;
+        std::string prev_serial_number;
+        std::string prev_resource_name;
+        {
+            const std::lock_guard<std::mutex> lock(config_by_serial_mu());
+            if (auto const it = config_by_serial().find(serial_number_); it == config_by_serial().end()) {
+                VIAM_RESOURCE_LOG(error) << "Orbbec destructor: device with serial number " << serial_number_
+                                         << " is not in config_by_serial, skipping erase";
+            } else {
+                prev_serial_number = it->second.serial_number;
+                prev_resource_name = it->second.resource_name;
+                config_by_serial().erase(it);
+            }
         }
-    }
-    stopDevice(prev_serial_number, prev_resource_name);
+        stopDevice(prev_serial_number, prev_resource_name);
 
-    // Drop any frame captured before this teardown. viam-server rebuilds the resource on a config
-    // change, so leaving one here lets the replacement instance find a frame from the previous
-    // configuration: the staleness check then reports "no recent frame: check connection" rather
-    // than the frames simply not having arrived yet (RSDK-11302). This has to run after stopDevice,
-    // which stops the pipeline, so that no further frames can land after the erase.
-    {
-        const std::lock_guard<std::mutex> lock(frame_set_by_serial_mu());
-        frame_set_by_serial().erase(serial_number_);
-    }
+        // Drop any frame captured before this teardown. viam-server rebuilds the resource on a config
+        // change, so leaving one here lets the replacement instance find a frame from the previous
+        // configuration: the staleness check then reports "no recent frame: check connection" rather
+        // than the frames simply not having arrived yet (RSDK-11302). This has to run after stopDevice,
+        // which stops the pipeline, so that no further frames can land after the erase.
+        {
+            const std::lock_guard<std::mutex> lock(frame_set_by_serial_mu());
+            frame_set_by_serial().erase(serial_number_);
+        }
 
-    VIAM_RESOURCE_LOG(info) << "Orbbec destructor end " << serial_number_;
+        VIAM_RESOURCE_LOG(info) << "Orbbec destructor end " << serial_number_;
+    } catch (const std::exception& e) {
+        std::cerr << "Orbbec destructor failed: " << e.what() << "\n";
+    } catch (...) {
+        std::cerr << "Orbbec destructor failed with an unknown exception\n";
+    }
 }
 
 vsdk::ProtoStruct Orbbec::get_status() {
@@ -1283,9 +1326,11 @@ vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filte
             serial_number = serial_number_;
         }
 
-        if (model_config_.has_value()) {
-            checkFirmwareVersion(firmware_version_, model_config_->min_firmware_version, model_config_->viam_model_suffix);
+        if (!model_config_.has_value()) {
+            throw std::runtime_error("[get_images] model configuration is not set");
         }
+        const OrbbecModelConfig& modelConfig = *model_config_;
+        checkFirmwareVersion(firmware_version_, modelConfig.min_firmware_version, modelConfig.viam_model_suffix);
 
         std::shared_ptr<ob::FrameSet> fs = nullptr;
         {
@@ -1336,7 +1381,7 @@ vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filte
 
         if (should_process_color) {
             color = fs->getFrame(OB_FRAME_COLOR);
-            validateColorFrame(color, device_format_opt, *model_config_);
+            validateColorFrame(color, device_format_opt, modelConfig);
 
             vsdk::Camera::raw_image color_image = encodeColorFrame(color);
             color_image.source_name = kColorSourceName;
@@ -1345,7 +1390,7 @@ vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filte
 
         if (should_process_depth) {
             depth = fs->getFrame(OB_FRAME_DEPTH);
-            validateDepthFrame(depth, device_format_opt, *model_config_);
+            validateDepthFrame(depth, device_format_opt, modelConfig);
 
             if (depth->getData() == nullptr) {
                 throw std::runtime_error("[get_images] depth data is null");
@@ -1544,6 +1589,7 @@ vsdk::ProtoStruct Orbbec::do_command(const vsdk::ProtoStruct& command) {
             vsdk::ProtoStruct distortion_params;
             distortion_params["model"] = props.distortion_parameters.model;
             std::vector<viam::sdk::ProtoValue> proto_params;
+            proto_params.reserve(props.distortion_parameters.parameters.size());
             for (const auto& val : props.distortion_parameters.parameters) {
                 proto_params.emplace_back(val);  // Each double becomes a ProtoValue
             }
@@ -1568,9 +1614,11 @@ vsdk::Camera::point_cloud Orbbec::get_point_cloud(std::string mime_type, const v
             serial_number = serial_number_;
         }
 
-        if (model_config_.has_value()) {
-            checkFirmwareVersion(firmware_version_, model_config_->min_firmware_version, model_config_->viam_model_suffix);
+        if (!model_config_.has_value()) {
+            throw std::runtime_error("[get_point_cloud] model configuration is not set");
         }
+        const OrbbecModelConfig& modelConfig = *model_config_;
+        checkFirmwareVersion(firmware_version_, modelConfig.min_firmware_version, modelConfig.viam_model_suffix);
 
         std::shared_ptr<ob::FrameSet> fs = nullptr;
         {
@@ -1586,8 +1634,8 @@ vsdk::Camera::point_cloud Orbbec::get_point_cloud(std::string mime_type, const v
         std::shared_ptr<ob::Frame> depth = fs->getFrame(OB_FRAME_DEPTH);
 
         std::optional<DeviceFormat> const device_format_opt = configuredDeviceFormat(serial_number);
-        validateColorFrame(color, device_format_opt, *model_config_);
-        validateDepthFrame(depth, device_format_opt, *model_config_);
+        validateColorFrame(color, device_format_opt, modelConfig);
+        validateDepthFrame(depth, device_format_opt, modelConfig);
 
         if (color->getData() == nullptr) {
             throw std::runtime_error("[get_point_cloud] color data is null");

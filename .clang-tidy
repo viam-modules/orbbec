@@ -25,3 +25,5 @@ FormatStyle: none
 CheckOptions:
   - key: performance-move-const-arg.CheckTriviallyCopyableMove
     value: false
+  - key: bugprone-unused-return-value.AllowCastToVoid
+    value: true

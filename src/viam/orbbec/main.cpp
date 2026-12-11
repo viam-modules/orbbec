@@ -72,7 +72,7 @@ int serve(int argc, char** argv) try {
     return EXIT_FAILURE;
 }
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[]) try {
     std::cout << "Orbbec C++ SDK version: " << ob::Version::getMajor() << "." << ob::Version::getMinor() << "." << ob::Version::getPatch()
               << "\n";
     const std::string usage = "usage: orbbec /path/to/unix/socket";
@@ -83,4 +83,7 @@ int main(int argc, char* argv[]) {
     }
 
     return serve(argc, argv);
-};
+} catch (...) {
+    // serve() catches its own exceptions, so this only covers the setup above it.
+    return EXIT_FAILURE;
+}

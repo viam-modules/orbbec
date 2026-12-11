@@ -96,7 +96,8 @@ void updateFirmware(std::unique_ptr<ViamOBDevice>& my_dev,
         throw std::runtime_error(buffer.str());
     }
 
-    srcCleanup.release();
+    // zip now owns src, so give up ownership without freeing it. The returned pointer is src itself.
+    (void)srcCleanup.release();
     CleanupPtr<zip_close> zipCleanup(zip);
 
     if (zip_get_num_entries(zip, 0) != 1) {
