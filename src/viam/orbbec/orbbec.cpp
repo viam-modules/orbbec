@@ -152,7 +152,7 @@ std::optional<DeviceFormat> configuredDeviceFormat(std::string const& serial_num
     return search->second.device_format;
 }
 
-void checkFirmwareVersion(const std::string version, const std::string& minFirmwareVer, const std::string& modelName) {
+void checkFirmwareVersion(const std::string& version, const std::string& minFirmwareVer, const std::string& modelName) {
     int major = 0, minor = 0, patch = 0;
     int requiredMajor = 0, requiredMinor = 0, requiredPatch = 0;
 
@@ -370,7 +370,7 @@ std::vector<std::uint8_t> RGBPointsToPCD(std::shared_ptr<ob::Frame> frame, float
     return pcdBytes;
 }
 
-void printDeviceList(const std::shared_ptr<ob::DeviceList> devList) {
+void printDeviceList(const std::shared_ptr<ob::DeviceList>& devList) {
     int devCount = devList->getCount();
     for (size_t i = 0; i < devCount; i++) {
         VIAM_SDK_LOG(info) << "DeviceListElement:" << i;
@@ -1726,7 +1726,7 @@ void registerDevice(std::string serialNumber, std::shared_ptr<ob::Device> dev) {
     }
 }
 
-void deviceChangedCallback(const std::shared_ptr<ob::DeviceList> removedList, const std::shared_ptr<ob::DeviceList> addedList) {
+void deviceChangedCallback(const std::shared_ptr<ob::DeviceList>& removedList, const std::shared_ptr<ob::DeviceList>& addedList) {
     try {
         int devCount = removedList->getCount();
         printDeviceList(removedList);
