@@ -70,8 +70,7 @@ const std::string kPcdMimeType = "pointcloud/pcd";
 constexpr char service_name[] = "viam_orbbec";
 const float mmToMeterMultiple = 0.001;
 
-// The largest PCD that fits in a GetPointCloud response. The SDK caps a gRPC message at
-// kMaxMessageSize, and the response carries the mime type and protobuf framing alongside the PCD.
+// Largest PCD that fits in a gRPC response.
 constexpr std::size_t kPointCloudResponseOverheadBytes = 1024;
 constexpr std::size_t kMaxPcdBytes = static_cast<std::size_t>(vsdk::kMaxMessageSize) - kPointCloudResponseOverheadBytes;
 
@@ -337,10 +336,6 @@ vsdk::Camera::raw_image encodeColorFrame(const std::shared_ptr<ob::Frame>& color
     return image;
 }
 
-// A point cloud over the gRPC message limit cannot be sent: the call fails in the transport with
-// "Sent message larger than max", which does not say what to change. Fail here instead. The cloud is
-// aligned to the color stream, so it has up to one point per color pixel and the color resolution is
-// what sets its size.
 void checkPointCloudSize(std::size_t pcdBytes, const std::shared_ptr<ob::Frame>& color) {
     if (pcdBytes <= kMaxPcdBytes) {
         return;
