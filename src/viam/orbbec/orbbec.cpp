@@ -342,9 +342,8 @@ void checkPointCloudSize(std::size_t pcdBytes, const std::shared_ptr<ob::Frame>&
     }
     auto const colorFrame = color->as<ob::VideoFrame>();
     std::ostringstream buffer;
-    buffer << "point cloud is " << pcdBytes << " bytes, over the " << kMaxPcdBytes << " byte limit for a gRPC message. It has up to one "
-           << "point per color pixel (color is " << colorFrame->getWidth() << "x" << colorFrame->getHeight()
-           << "): lower the color resolution in the sensors config";
+    buffer << "point cloud is " << pcdBytes << " bytes, over the " << kMaxPcdBytes
+           << " byte gRPC limit: lower the color resolution (currently " << colorFrame->getWidth() << "x" << colorFrame->getHeight() << ")";
     throw std::runtime_error(buffer.str());
 }
 
