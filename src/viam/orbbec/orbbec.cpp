@@ -47,6 +47,7 @@
 #include <viam/sdk/config/resource.hpp>
 #include <viam/sdk/module/service.hpp>
 #include <viam/sdk/registry/registry.hpp>
+#include <viam/sdk/rpc/message_sizes.hpp>
 #include <viam/sdk/rpc/server.hpp>
 
 #include <libobsensor/ObSensor.hpp>
@@ -68,6 +69,12 @@ const std::string kDepthMimeTypeViamDep = "image/vnd.viam.dep";
 const std::string kPcdMimeType = "pointcloud/pcd";
 constexpr char service_name[] = "viam_orbbec";
 const float mmToMeterMultiple = 0.001;
+
+// The largest PCD that fits in a GetPointCloud response. The SDK caps a gRPC message at
+// kMaxMessageSize, and the response carries the mime type and protobuf framing alongside the PCD.
+constexpr std::size_t kPointCloudResponseOverheadBytes = 1024;
+constexpr std::size_t kMaxPcdBytes = static_cast<std::size_t>(vsdk::kMaxMessageSize) - kPointCloudResponseOverheadBytes;
+
 const uint64_t maxFrameAgeUs = 1e6;                    // time until a frame is considered stale, in microseconds (equal to 1 sec)
 const uint64_t timestampWarningLogIntervalUs = 300e6;  // log at warning level at most every 5 minutes
 const uint64_t maxFrameSetTimeDiffUs =
@@ -328,6 +335,22 @@ vsdk::Camera::raw_image encodeColorFrame(const std::shared_ptr<ob::Frame>& color
             formatError("unsupported color format: ", ob::TypeHelper::convertOBFormatTypeToString(color->getFormat())));
     }
     return image;
+}
+
+// A point cloud over the gRPC message limit cannot be sent: the call fails in the transport with
+// "Sent message larger than max", which does not say what to change. Fail here instead. The cloud is
+// aligned to the color stream, so it has up to one point per color pixel and the color resolution is
+// what sets its size.
+void checkPointCloudSize(std::size_t pcdBytes, const std::shared_ptr<ob::Frame>& color) {
+    if (pcdBytes <= kMaxPcdBytes) {
+        return;
+    }
+    auto const colorFrame = color->as<ob::VideoFrame>();
+    std::ostringstream buffer;
+    buffer << "point cloud is " << pcdBytes << " bytes, over the " << kMaxPcdBytes << " byte limit for a gRPC message. It has up to one "
+           << "point per color pixel (color is " << colorFrame->getWidth() << "x" << colorFrame->getHeight()
+           << "): lower the color resolution in the sensors config";
+    throw std::runtime_error(buffer.str());
 }
 
 }  // anonymous namespace
@@ -1675,6 +1698,7 @@ vsdk::Camera::point_cloud Orbbec::get_point_cloud(std::string mime_type, const v
 
         std::vector<unsigned char> data;
         data = RGBPointsToPCD(my_dev->pointCloudFilter->process(my_dev->align->process(fs)), scale * mmToMeterMultiple);
+        checkPointCloudSize(data.size(), color);
 
         // Write PCD to file if dumpPCLFiles is set
         if (my_dev->dumpPCLFiles) {
