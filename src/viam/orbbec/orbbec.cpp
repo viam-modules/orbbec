@@ -81,77 +81,14 @@ struct PointXYZRGB {
 };
 // STRUCTS END
 
-// GLOBALS BEGIN
-// Using the "Construct on First Use Idiom" to prevent the static deinitialization order fiasco.
-// See https://isocpp.org/wiki/faq/ctors#static-init-order
-//
-// These functions wrap the static objects, ensuring they are constructed only when first accessed
-// and correctly destructed to prevent the non-deterministic deinitialization such as the one that caused:
-// https://viam.atlassian.net/browse/RSDK-11170
-std::mutex& serial_by_resource_mu() {
-    static std::mutex mu;
-    return mu;
-}
-
-std::unordered_map<std::string, std::string>& serial_by_resource() {
-    static std::unordered_map<std::string, std::string> devices;
-    return devices;
-}
-
-std::mutex& devices_by_serial_mu() {
-    static std::mutex mu;
-    return mu;
-}
-
-std::unordered_map<std::string, std::unique_ptr<ViamOBDevice>>& devices_by_serial() {
-    static std::unordered_map<std::string, std::unique_ptr<ViamOBDevice>> devices;
-    return devices;
-}
-
-std::mutex& frame_set_by_serial_mu() {
-    static std::mutex mu;
-    return mu;
-}
-
-std::unordered_map<std::string, std::shared_ptr<ob::FrameSet>>& frame_set_by_serial() {
-    static std::unordered_map<std::string, std::shared_ptr<ob::FrameSet>> frame_sets;
-    return frame_sets;
-}
-
-std::mutex& config_by_serial_mu() {
-    static std::mutex mu;
-    return mu;
-}
-
-std::unordered_map<std::string, ObResourceConfig>& config_by_serial() {
-    static std::unordered_map<std::string, ObResourceConfig> config;
-    return config;
-}
-
-std::atomic<bool>& playbackMode() {
-    static std::atomic<bool> mode{false};
-    return mode;
-}
-
-std::atomic<std::int64_t>& playbackTimestampOffsetUs() {
-    static std::atomic<std::int64_t> offset{0};
-    return offset;
-}
-
-std::atomic<bool>& playbackStopped() {
-    static std::atomic<bool> stopped{false};
-    return stopped;
-}
-// GLOBALS END
-
 // HELPERS BEGIN
-std::optional<DeviceFormat> configuredDeviceFormat(std::string const& serial_number) {
-    std::lock_guard<std::mutex> lock(config_by_serial_mu());
-    auto search = config_by_serial().find(serial_number);
-    if (search == config_by_serial().end()) {
-        throw std::runtime_error("device with serial number " + serial_number + " is not in config_by_serial");
-    }
-    return search->second.device_format;
+std::optional<DeviceFormat> configuredDeviceFormat(Device& device) {
+    return device.withLock([&](Device::Locked& dev) {
+        if (!dev.resourceConfig().has_value()) {
+            throw std::runtime_error("device with serial number " + device.serial() + " has no resource configured");
+        }
+        return dev.resourceConfig()->device_format;
+    });
 }
 
 // Parses a "major.minor.patch" version string into its three numbers. Any trailing text, as in a
@@ -195,23 +132,17 @@ uint64_t timeSinceFrameUs(uint64_t nowUs, uint64_t imageTimeUs) {
     return 0;
 }
 
-namespace {
-
-// Helper function to format error messages
-template <typename... Args>
-std::string formatError(Args&&... args) {
-    std::ostringstream buffer;
-    (buffer << ... << args);
-    return buffer.str();
+bool Playback::enabled() const {
+    return enabled_;
 }
 
-// Get the best available timestamp for a frame (Global > System)
-uint64_t getBestTimestampUs(const std::shared_ptr<ob::Frame>& frame) {
+// Global > System
+std::uint64_t Playback::timestampUs(const std::shared_ptr<ob::Frame>& frame) const {
     if (frame == nullptr) {
         return 0;
     }
-    if (playbackMode()) {
-        return static_cast<uint64_t>(static_cast<std::int64_t>(frame->getSystemTimeStampUs()) + playbackTimestampOffsetUs());
+    if (enabled_) {
+        return static_cast<uint64_t>(static_cast<std::int64_t>(frame->getSystemTimeStampUs()) + timestamp_offset_us_);
     }
     uint64_t ts = frame->getGlobalTimeStampUs();
     if (ts > 0) {
@@ -222,17 +153,28 @@ uint64_t getBestTimestampUs(const std::shared_ptr<ob::Frame>& frame) {
 
 // Replayed frames carry the recording's timestamps, which the frame age checks would reject. Shift
 // them to the current time, re-anchoring on the first frame and each time the recording loops.
-void anchorPlaybackTimestamps(const std::shared_ptr<ob::Frame>& frame) {
+void Playback::anchorTimestamps(const std::shared_ptr<ob::Frame>& frame) {
     const auto nowUs = static_cast<std::int64_t>(getNowUs());
     const auto recordedUs = static_cast<std::int64_t>(frame->getSystemTimeStampUs());
-    const std::int64_t driftUs = nowUs - (recordedUs + playbackTimestampOffsetUs());
+    const std::int64_t driftUs = nowUs - (recordedUs + timestamp_offset_us_);
     if (driftUs > 500000 || driftUs < -500000) {
-        playbackTimestampOffsetUs() = nowUs - recordedUs;
+        timestamp_offset_us_ = nowUs - recordedUs;
     }
 }
 
+namespace {
+
+// Helper function to format error messages
+template <typename... Args>
+std::string formatError(Args&&... args) {
+    std::ostringstream buffer;
+    (buffer << ... << args);
+    return buffer.str();
+}
+
 // Validate color frame format and timestamp
-void validateColorFrame(const std::shared_ptr<ob::Frame>& color,
+void validateColorFrame(const Playback& playback,
+                        const std::shared_ptr<ob::Frame>& color,
                         const std::optional<DeviceFormat>& device_format_opt,
                         const OrbbecModelConfig& modelConfig) {
     if (color == nullptr) {
@@ -252,7 +194,7 @@ void validateColorFrame(const std::shared_ptr<ob::Frame>& color,
 
     // Timestamp validation
     uint64_t nowUs = getNowUs();
-    uint64_t diff = timeSinceFrameUs(nowUs, getBestTimestampUs(color));
+    uint64_t diff = timeSinceFrameUs(nowUs, playback.timestampUs(color));
     if (diff > maxFrameAgeUs) {
         throw std::runtime_error(formatError("no recent color frame: check connection, diff: ", diff, "us"));
     }
@@ -269,7 +211,8 @@ void validateColorFrame(const std::shared_ptr<ob::Frame>& color,
 }
 
 // Validate depth frame format and timestamp
-void validateDepthFrame(const std::shared_ptr<ob::Frame>& depth,
+void validateDepthFrame(const Playback& playback,
+                        const std::shared_ptr<ob::Frame>& depth,
                         const std::optional<DeviceFormat>& device_format_opt,
                         const OrbbecModelConfig& modelConfig) {
     if (depth == nullptr) {
@@ -289,7 +232,7 @@ void validateDepthFrame(const std::shared_ptr<ob::Frame>& depth,
 
     // Timestamp validation
     uint64_t nowUs = getNowUs();
-    uint64_t diff = timeSinceFrameUs(nowUs, getBestTimestampUs(depth));
+    uint64_t diff = timeSinceFrameUs(nowUs, playback.timestampUs(depth));
     if (diff > maxFrameAgeUs) {
         throw std::runtime_error(formatError("no recent depth frame: check connection, diff: ", diff, "us"));
     }
@@ -631,7 +574,8 @@ std::shared_ptr<ob::Config> createHwD2CAlignConfig(const std::shared_ptr<ob::Pip
 }
 
 // Stores the latest frame set for a device. Called from frameCallback on the Orbbec SDK's thread.
-void storeFrameSet(const std::string& serialNumber, const std::shared_ptr<ob::FrameSet>& frameSet) {
+void Device::storeFrame(const std::shared_ptr<ob::FrameSet>& frameSet) {
+    Playback& playback = *playback_;
     if (frameSet->getCount() != 2) {
         std::cerr << "got non 2 frame count: " << frameSet->getCount() << "\n";
         return;
@@ -648,51 +592,88 @@ void storeFrameSet(const std::string& serialNumber, const std::shared_ptr<ob::Fr
         return;
     }
 
-    std::lock_guard<std::mutex> lock(frame_set_by_serial_mu());
-    if (playbackMode()) {
-        anchorPlaybackTimestamps(color);
+    const std::lock_guard<std::mutex> lock(frame_mu_);
+    if (playback.enabled()) {
+        playback.anchorTimestamps(color);
     }
     uint64_t nowUs = getNowUs();
-    uint64_t diff = timeSinceFrameUs(nowUs, getBestTimestampUs(color));
+    uint64_t diff = timeSinceFrameUs(nowUs, playback.timestampUs(color));
     if (diff > maxFrameAgeUs) {
-        std::cerr << "color frame is " << diff << "us older than now, nowUs: " << nowUs << " frameTimeUs " << getBestTimestampUs(color)
+        std::cerr << "color frame is " << diff << "us older than now, nowUs: " << nowUs << " frameTimeUs " << playback.timestampUs(color)
                   << "\n";
     }
-    diff = timeSinceFrameUs(nowUs, getBestTimestampUs(depth));
+    diff = timeSinceFrameUs(nowUs, playback.timestampUs(depth));
     if (diff > maxFrameAgeUs) {
-        std::cerr << "depth frame is " << diff << "us older than now, nowUs: " << nowUs << " frameTimeUs " << getBestTimestampUs(depth)
+        std::cerr << "depth frame is " << diff << "us older than now, nowUs: " << nowUs << " frameTimeUs " << playback.timestampUs(depth)
                   << "\n";
     }
 
-    auto it = frame_set_by_serial().find(serialNumber);
-    if (it != frame_set_by_serial().end()) {
-        std::shared_ptr<ob::Frame> prevColor = it->second->getFrame(OB_FRAME_COLOR);
-        std::shared_ptr<ob::Frame> prevDepth = it->second->getFrame(OB_FRAME_DEPTH);
+    if (latest_frame_ != nullptr) {
+        std::shared_ptr<ob::Frame> prevColor = latest_frame_->getFrame(OB_FRAME_COLOR);
+        std::shared_ptr<ob::Frame> prevDepth = latest_frame_->getFrame(OB_FRAME_DEPTH);
         if (prevColor != nullptr && prevDepth != nullptr) {
-            diff = timeSinceFrameUs(getBestTimestampUs(color), getBestTimestampUs(prevColor));
+            diff = timeSinceFrameUs(playback.timestampUs(color), playback.timestampUs(prevColor));
             if (diff > maxFrameAgeUs) {
                 std::cerr << "previous color frame is " << diff
-                          << "us older than current color frame. previousUs: " << getBestTimestampUs(prevColor)
-                          << " currentUs: " << getBestTimestampUs(color) << "\n";
+                          << "us older than current color frame. previousUs: " << playback.timestampUs(prevColor)
+                          << " currentUs: " << playback.timestampUs(color) << "\n";
             }
-            diff = timeSinceFrameUs(getBestTimestampUs(depth), getBestTimestampUs(prevDepth));
+            diff = timeSinceFrameUs(playback.timestampUs(depth), playback.timestampUs(prevDepth));
             if (diff > maxFrameAgeUs) {
                 std::cerr << "previous depth frame is " << diff
-                          << "us older than current depth frame. previousUs: " << getBestTimestampUs(prevDepth)
-                          << " currentUs: " << getBestTimestampUs(depth) << "\n";
+                          << "us older than current depth frame. previousUs: " << playback.timestampUs(prevDepth)
+                          << " currentUs: " << playback.timestampUs(depth) << "\n";
             }
         }
     }
-    frame_set_by_serial()[serialNumber] = frameSet;
+    latest_frame_ = frameSet;
 }
 
-auto frameCallback(const std::string& serialNumber) {
-    // The SDK calls this on its own thread, so an exception must not escape into it. The body is
-    // wrapped in try/catch. bugprone-exception-escape still flags the lambda because it counts the
-    // string copy in the [serialNumber] capture, which happens when the lambda is created, not called.
-    return [serialNumber](const std::shared_ptr<ob::FrameSet>& frameSet) {  // NOLINT(bugprone-exception-escape)
+std::shared_ptr<ob::FrameSet> Device::latestFrame() {
+    const std::lock_guard<std::mutex> lock(frame_mu_);
+    return latest_frame_;
+}
+
+void Device::clearFrame() {
+    const std::lock_guard<std::mutex> lock(frame_mu_);
+    latest_frame_.reset();
+}
+
+Device::Device(std::string serial, std::shared_ptr<Playback> playback) : serial_(std::move(serial)), playback_(std::move(playback)) {}
+
+const std::string& Device::serial() const {
+    return serial_;
+}
+
+bool Device::Locked::connected() const {
+    return device_.ob_ != nullptr;
+}
+
+std::unique_ptr<ViamOBDevice>& Device::Locked::ob() {
+    return device_.ob_;
+}
+
+std::optional<ObResourceConfig>& Device::Locked::resourceConfig() {
+    return device_.resource_config_;
+}
+
+void Device::Locked::attach(std::shared_ptr<ob::Device> dev) {
+    auto my_dev = std::make_unique<ViamOBDevice>();
+    my_dev->device = std::move(dev);
+    my_dev->serialNumber = device_.serial_;
+    device_.ob_ = std::move(my_dev);
+}
+
+void Device::Locked::detach() {
+    device_.ob_.reset();
+}
+
+std::function<void(std::shared_ptr<ob::FrameSet>)> Device::Locked::frameCallback() {
+    // The SDK calls this on its own thread, so an exception must not escape into it. Capturing the
+    // Device by pointer is safe because the Device owns the pipeline that holds the callback.
+    return [device = &device_](const std::shared_ptr<ob::FrameSet>& frameSet) {
         try {
-            storeFrameSet(serialNumber, frameSet);
+            device->storeFrame(frameSet);
         } catch (const std::exception& e) {
             std::cerr << "frame callback failed: " << e.what() << "\n";
         } catch (...) {
@@ -743,17 +724,15 @@ void checkUsbConnectionSpeed(const std::unique_ptr<ViamOBDevice>& dev, const std
     }
 }
 
-void configureDevice(std::string serialNumber, OrbbecModelConfig const& modelConfig) {
+void Device::Locked::configure(const OrbbecModelConfig& modelConfig, const ObResourceConfig& resourceConfig) {
+    const std::string& serialNumber = device_.serial_;
     VIAM_SDK_LOG(info) << "[configureDevice] Configuring device " << serialNumber;
-    std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-    auto search = devices_by_serial().find(serialNumber);
-    if (search == devices_by_serial().end()) {
+    std::unique_ptr<ViamOBDevice>& my_dev = device_.ob_;
+    if (my_dev == nullptr) {
         std::ostringstream buffer;
         buffer << service_name << ": unable to configure undetected device " << serialNumber;
         throw std::invalid_argument(buffer.str());
     }
-
-    std::unique_ptr<ViamOBDevice>& my_dev = search->second;
 
     checkUsbConnectionSpeed(my_dev, serialNumber);
 
@@ -787,20 +766,11 @@ void configureDevice(std::string serialNumber, OrbbecModelConfig const& modelCon
     }
 
     // Get user-specified resolution/format if any
-    std::optional<DeviceResolution> resolution_opt;
-    std::optional<DeviceFormat> format_opt;
-    {
-        std::lock_guard<std::mutex> configLock(config_by_serial_mu());
-        if (auto const it = config_by_serial().find(serialNumber); it != config_by_serial().end()) {
-            resolution_opt = it->second.device_resolution;
-            format_opt = it->second.device_format;
-            VIAM_SDK_LOG(info) << "[configureDevice] Resolution from config: "
-                               << (resolution_opt.has_value() ? resolution_opt->to_string() : "not specified, Format from config: ")
-                               << (format_opt.has_value() ? format_opt->to_string() : "not specified");
-        } else {
-            VIAM_SDK_LOG(info) << "[configureDevice] No custom config for " << serialNumber << ", using defaults";
-        }
-    }
+    std::optional<DeviceResolution> resolution_opt = resourceConfig.device_resolution;
+    std::optional<DeviceFormat> format_opt = resourceConfig.device_format;
+    VIAM_SDK_LOG(info) << "[configureDevice] Resolution from config: "
+                       << (resolution_opt.has_value() ? resolution_opt->to_string() : "not specified, Format from config: ")
+                       << (format_opt.has_value() ? format_opt->to_string() : "not specified");
 
     // Create the pipeline config (with user settings if provided, otherwise defaults)
     // Lets try hardware depth-to-color alignment first, if it fails, try software alignment
@@ -853,7 +823,8 @@ void configureDevice(std::string serialNumber, OrbbecModelConfig const& modelCon
             }
         }
 
-        if (!playbackMode() && colorProfile != nullptr && depthProfile != nullptr && colorProfile->getFps() == depthProfile->getFps()) {
+        if (!device_.playback_->enabled() && colorProfile != nullptr && depthProfile != nullptr &&
+            colorProfile->getFps() == depthProfile->getFps()) {
             // Set multi-device sync mode to standalone to avoid depth/color timestamp differences
             auto curConfig = my_dev->device->getMultiDeviceSyncConfig();
             // Update the configuration items of the configuration file, and keep the original configuration for other items
@@ -872,17 +843,17 @@ void configureDevice(std::string serialNumber, OrbbecModelConfig const& modelCon
     my_dev->config = std::move(config);
 }
 
-void startDevice(std::string serialNumber, OrbbecModelConfig const& modelConfig) {
+void Device::Locked::start() {
+    const std::string& serialNumber = device_.serial_;
     VIAM_SDK_LOG(info) << service_name << ": starting device " << serialNumber;
-    std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-    auto search = devices_by_serial().find(serialNumber);
-    if (search == devices_by_serial().end()) {
+    std::unique_ptr<ViamOBDevice>& my_dev = device_.ob_;
+    if (my_dev == nullptr) {
         std::ostringstream buffer;
         buffer << service_name << ": unable to start undetected device" << serialNumber;
         throw std::invalid_argument(buffer.str());
     }
 
-    std::shared_ptr<ob::DeviceInfo> deviceInfo = search->second->device->getDeviceInfo();
+    std::shared_ptr<ob::DeviceInfo> deviceInfo = my_dev->device->getDeviceInfo();
     if (deviceInfo == nullptr) {
         std::ostringstream buffer;
         buffer << service_name << ": unable to get device info for device " << serialNumber;
@@ -892,7 +863,6 @@ void startDevice(std::string serialNumber, OrbbecModelConfig const& modelConfig)
 
     VIAM_SDK_LOG(info) << "Device " << serialNumber << " is supported: " << deviceName;
 
-    std::unique_ptr<ViamOBDevice>& my_dev = search->second;
     if (my_dev->started) {
         std::ostringstream buffer;
         buffer << service_name << ": device " << serialNumber << " is already started";
@@ -900,43 +870,32 @@ void startDevice(std::string serialNumber, OrbbecModelConfig const& modelConfig)
     }
 
     // Start the pipeline with the configuration
-    my_dev->pipe->start(my_dev->config, frameCallback(serialNumber));
+    my_dev->pipe->start(my_dev->config, frameCallback());
     my_dev->started = true;
     VIAM_SDK_LOG(info) << "Started pipeline for device " << serialNumber;
 }
 
-void stopDevice(std::string serialNumber, const std::string& resourceName) {
-    std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-
-    auto search = devices_by_serial().find(serialNumber);
-    if (search == devices_by_serial().end()) {
+void Device::Locked::stop() {
+    const std::string& serialNumber = device_.serial_;
+    std::unique_ptr<ViamOBDevice>& my_dev = device_.ob_;
+    if (my_dev == nullptr) {
         VIAM_SDK_LOG(error) << service_name << ": unable to stop undetected device " << serialNumber;
         return;
     }
 
-    std::unique_ptr<ViamOBDevice>& my_dev = search->second;
     if (!my_dev->started) {
-        VIAM_SDK_LOG(warn) << service_name << ": device " << serialNumber << " was not running, cleaning up resource mapping";
-        // Clean up the resource mapping even if device wasn't running
-        {
-            std::lock_guard<std::mutex> lock(serial_by_resource_mu());
-            serial_by_resource().erase(resourceName);
-        }
+        VIAM_SDK_LOG(warn) << service_name << ": device " << serialNumber << " was not running";
         return;
     }
 
-    // If stop fails, still mark the device stopped and clear its mapping below. Otherwise it stays
-    // marked as started, and every later startDevice for it fails with "already started".
+    // If stop fails, still mark the device stopped. Otherwise it stays marked as started, and
+    // every later start() for it fails with "already started".
     try {
         my_dev->pipe->stop();
     } catch (const ob::Error& e) {
         VIAM_SDK_LOG(error) << service_name << ": failed to stop pipeline for device " << serialNumber << ": " << e.what();
     }
     my_dev->started = false;
-    {
-        std::lock_guard<std::mutex> lock(serial_by_resource_mu());
-        serial_by_resource().erase(resourceName);
-    }
 }
 
 // HELPERS END
@@ -1116,87 +1075,61 @@ void applyExperimentalConfig(std::unique_ptr<ViamOBDevice>& my_dev, vsdk::ProtoS
     }
 }
 
-Orbbec::Orbbec(const vsdk::Dependencies& deps, const vsdk::ResourceConfig& cfg, std::shared_ptr<ob::Context> ctx)
-    : Camera(cfg.name()), serial_number_(getSerialNumber(cfg)), ob_ctx_(std::move(ctx)) {
+std::invalid_argument undetectedDeviceError(const std::string& serialNumber) {
+    std::ostringstream buffer;
+    buffer << service_name << ": unable to start undetected device" << serialNumber;
+    return std::invalid_argument(buffer.str());
+}
+
+Orbbec::Orbbec(const vsdk::Dependencies& deps, const vsdk::ResourceConfig& cfg, std::shared_ptr<ModuleContext> ctx)
+    : Camera(cfg.name()), ctx_(std::move(ctx)), serial_number_(getSerialNumber(cfg)) {
     VIAM_RESOURCE_LOG(info) << "Orbbec constructor start " << serial_number_;
     auto config = configure(deps, cfg);
-    {
-        std::lock_guard<std::mutex> lock(config_by_serial_mu());
-        config_by_serial().insert_or_assign(serial_number_, *config);
-        VIAM_RESOURCE_LOG(info) << "initial config_by_serial_: " << config_by_serial().at(serial_number_).to_string();
-    }
+    VIAM_RESOURCE_LOG(info) << "initial resource config: " << config->to_string();
 
-    {
-        std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-        auto search = devices_by_serial().find(serial_number_);
-        if (search == devices_by_serial().end()) {
-            std::ostringstream buffer;
-            buffer << service_name << ": unable to start undetected device" << serial_number_;
-            throw std::invalid_argument(buffer.str());
+    device_ = ctx_->devices().find(serial_number_);
+    if (device_ == nullptr) {
+        throw undetectedDeviceError(serial_number_);
+    }
+    device_->withLock([&](Device::Locked& dev) {
+        if (!dev.connected()) {
+            throw undetectedDeviceError(serial_number_);
         }
-        std::unique_ptr<ViamOBDevice>& my_dev = search->second;
-        applyExperimentalConfig(my_dev, cfg.attributes());
-    }
+        applyExperimentalConfig(dev.ob(), cfg.attributes());
 
-    {
-        std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-        auto search = devices_by_serial().find(serial_number_);
-        if (search != devices_by_serial().end()) {
-            firmware_version_ = search->second->device->getDeviceInfo()->firmwareVersion();
-
-            // Detect model and set model_config_
-            std::shared_ptr<ob::DeviceInfo> deviceInfo = search->second->device->getDeviceInfo();
-            model_config_ = OrbbecModelConfig::forDevice(deviceInfo->name());
-            if (model_config_.has_value()) {
-                VIAM_SDK_LOG(info) << "Detected model: " << model_config_->viam_model_suffix;
-            }
+        const std::shared_ptr<ob::DeviceInfo> deviceInfo = dev.ob()->device->getDeviceInfo();
+        firmware_version_ = deviceInfo->firmwareVersion();
+        model_config_ = OrbbecModelConfig::forDevice(deviceInfo->name());
+        if (!model_config_.has_value()) {
+            throw std::runtime_error("Failed to detect Orbbec model configuration");
         }
-    }
+        VIAM_SDK_LOG(info) << "Detected model: " << model_config_->viam_model_suffix;
 
-    if (!model_config_.has_value()) {
-        throw std::runtime_error("Failed to detect Orbbec model configuration");
-    }
-
-    configureDevice(serial_number_, model_config_.value());
-    startDevice(serial_number_, model_config_.value());
-    {
-        std::lock_guard<std::mutex> lock(serial_by_resource_mu());
-        serial_by_resource()[config->resource_name] = serial_number_;
-    }
+        dev.configure(*model_config_, *config);
+        dev.start();
+        dev.resourceConfig() = *config;
+    });
 
     VIAM_RESOURCE_LOG(info) << "Orbbec constructor end " << serial_number_;
 }
 
-// A destructor must not throw: an exception leaving it terminates the process. stopDevice calls into
+// A destructor must not throw: an exception leaving it terminates the process. The body calls into
 // the Orbbec SDK, which throws ob::Error, so the body is wrapped and failures are reported instead.
 // (Not a function-try-block: a destructor's function-try-block rethrows at the end of its handler.)
 Orbbec::~Orbbec() {
     try {
         VIAM_RESOURCE_LOG(info) << "Orbbec destructor start " << serial_number_;
-        std::string prev_serial_number;
-        std::string prev_resource_name;
-        {
-            const std::lock_guard<std::mutex> lock(config_by_serial_mu());
-            if (auto const it = config_by_serial().find(serial_number_); it == config_by_serial().end()) {
-                VIAM_RESOURCE_LOG(error) << "Orbbec destructor: device with serial number " << serial_number_
-                                         << " is not in config_by_serial, skipping erase";
-            } else {
-                prev_serial_number = it->second.serial_number;
-                prev_resource_name = it->second.resource_name;
-                config_by_serial().erase(it);
-            }
-        }
-        stopDevice(prev_serial_number, prev_resource_name);
+        device_->withLock([](Device::Locked& dev) {
+            dev.resourceConfig().reset();
+            dev.stop();
+        });
 
         // Drop any frame captured before this teardown. viam-server rebuilds the resource on a config
         // change, so leaving one here lets the replacement instance find a frame from the previous
         // configuration: the staleness check then reports "no recent frame: check connection" rather
-        // than the frames simply not having arrived yet (RSDK-11302). This has to run after stopDevice,
+        // than the frames simply not having arrived yet (RSDK-11302). This has to run after stop(),
         // which stops the pipeline, so that no further frames can land after the erase.
-        {
-            const std::lock_guard<std::mutex> lock(frame_set_by_serial_mu());
-            frame_set_by_serial().erase(serial_number_);
-        }
+        device_->clearFrame();
 
         VIAM_RESOURCE_LOG(info) << "Orbbec destructor end " << serial_number_;
     } catch (const std::exception& e) {
@@ -1207,22 +1140,9 @@ Orbbec::~Orbbec() {
 }
 
 vsdk::ProtoStruct Orbbec::get_status() {
-    std::string serial_number;
-    {
-        const std::lock_guard<std::mutex> lock(serial_number_mu_);
-        serial_number = serial_number_;
-    }
+    const bool started = device_->withLock([](Device::Locked& dev) { return dev.connected() && dev.ob()->started; });
 
-    bool started = false;
-    {
-        const std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-        auto search = devices_by_serial().find(serial_number);
-        if (search != devices_by_serial().end()) {
-            started = search->second->started;
-        }
-    }
-
-    return vsdk::ProtoStruct{{"serial_number", serial_number},
+    return vsdk::ProtoStruct{{"serial_number", serial_number_},
                              {"model", model_config_.has_value() ? model_config_->viam_model_suffix : std::string{}},
                              {"firmware_version", firmware_version_},
                              {"streaming", started}};
@@ -1232,36 +1152,25 @@ vsdk::Camera::properties Orbbec::get_properties() {
     try {
         VIAM_RESOURCE_LOG(debug) << "[get_properties] start";
 
-        std::string serial_number;
-        {
-            const std::lock_guard<std::mutex> lock(serial_number_mu_);
-            if (serial_number_.empty()) {
-                throw std::runtime_error("serial number is null");
-            }
-            serial_number = serial_number_;
-        }
-
         OBCameraIntrinsic intrinsic_props;
         OBCameraDistortion distortion_props;
-        {
-            const std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-            auto search = devices_by_serial().find(serial_number);
-            if (search == devices_by_serial().end()) {
+        device_->withLock([&](Device::Locked& dev) {
+            if (!dev.connected()) {
                 std::ostringstream buffer;
-                buffer << service_name << ": device with serial number " << serial_number << " is no longer connected";
+                buffer << service_name << ": device with serial number " << serial_number_ << " is no longer connected";
                 throw std::invalid_argument(buffer.str());
             }
 
-            std::unique_ptr<ViamOBDevice>& my_dev = search->second;
+            std::unique_ptr<ViamOBDevice>& my_dev = dev.ob();
             if (!my_dev->started) {
                 std::ostringstream buffer;
-                buffer << service_name << ": device with serial number " << serial_number << " is not started";
+                buffer << service_name << ": device with serial number " << serial_number_ << " is not started";
                 throw std::invalid_argument(buffer.str());
             }
             auto const camera_params = my_dev->pipe->getCameraParam();
             intrinsic_props = camera_params.rgbIntrinsic;
             distortion_props = camera_params.rgbDistortion;
-        }
+        });
 
         vsdk::Camera::properties p{};
         p.supports_pcd = true;
@@ -1326,11 +1235,6 @@ vsdk::Camera::properties Orbbec::get_properties() {
 vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filter_source_names, const vsdk::ProtoStruct& extra) {
     try {
         VIAM_RESOURCE_LOG(debug) << "[get_images] start";
-        std::string serial_number;
-        {
-            const std::lock_guard<std::mutex> lock(serial_number_mu_);
-            serial_number = serial_number_;
-        }
 
         if (!model_config_.has_value()) {
             throw std::runtime_error("[get_images] model configuration is not set");
@@ -1338,28 +1242,18 @@ vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filte
         const OrbbecModelConfig& modelConfig = *model_config_;
         checkFirmwareVersion(firmware_version_, modelConfig.min_firmware_version, modelConfig.viam_model_suffix);
 
-        std::shared_ptr<ob::FrameSet> fs = nullptr;
-        {
-            std::lock_guard<std::mutex> lock(frame_set_by_serial_mu());
-            auto search = frame_set_by_serial().find(serial_number);
-            if (search == frame_set_by_serial().end()) {
-                std::string errorMsg = "no frame yet";
-                {
-                    std::lock_guard<std::mutex> devLock(devices_by_serial_mu());
-                    auto devSearch = devices_by_serial().find(serial_number);
-                    if (devSearch != devices_by_serial().end()) {
-                        std::string usbWarning = buildUsbSpeedWarning(devSearch->second->device->getDeviceInfo());
-                        if (!usbWarning.empty()) {
-                            errorMsg += ": " + usbWarning;
-                        }
+        const std::shared_ptr<ob::FrameSet> fs = device_->latestFrame();
+        if (fs == nullptr) {
+            std::string errorMsg = "no frame yet";
+            device_->withLock([&](Device::Locked& dev) {
+                if (dev.connected()) {
+                    std::string usbWarning = buildUsbSpeedWarning(dev.ob()->device->getDeviceInfo());
+                    if (!usbWarning.empty()) {
+                        errorMsg += ": " + usbWarning;
                     }
                 }
-                throw std::runtime_error(errorMsg);
-            }
-            fs = search->second;
-        }
-        if (fs == nullptr) {
-            throw std::runtime_error("no frameset");
+            });
+            throw std::runtime_error(errorMsg);
         }
 
         bool should_process_color = false;
@@ -1382,11 +1276,11 @@ vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filte
         vsdk::Camera::image_collection response;
         std::shared_ptr<ob::Frame> color = nullptr;
         std::shared_ptr<ob::Frame> depth = nullptr;
-        std::optional<DeviceFormat> const device_format_opt = configuredDeviceFormat(serial_number);
+        std::optional<DeviceFormat> const device_format_opt = configuredDeviceFormat(*device_);
 
         if (should_process_color) {
             color = fs->getFrame(OB_FRAME_COLOR);
-            validateColorFrame(color, device_format_opt, modelConfig);
+            validateColorFrame(*ctx_->playback(), color, device_format_opt, modelConfig);
 
             vsdk::Camera::raw_image color_image = encodeColorFrame(color);
             color_image.source_name = kColorSourceName;
@@ -1395,7 +1289,7 @@ vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filte
 
         if (should_process_depth) {
             depth = fs->getFrame(OB_FRAME_DEPTH);
-            validateDepthFrame(depth, device_format_opt, modelConfig);
+            validateDepthFrame(*ctx_->playback(), depth, device_format_opt, modelConfig);
 
             if (depth->getData() == nullptr) {
                 throw std::runtime_error("[get_images] depth data is null");
@@ -1416,8 +1310,8 @@ vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filte
             return response;
         }
 
-        uint64_t const colorTSUs = color ? getBestTimestampUs(color) : 0;
-        uint64_t const depthTSUs = depth ? getBestTimestampUs(depth) : 0;
+        uint64_t const colorTSUs = color ? ctx_->playback()->timestampUs(color) : 0;
+        uint64_t const depthTSUs = depth ? ctx_->playback()->timestampUs(depth) : 0;
         uint64_t const timeDiff = (colorTSUs > depthTSUs) ? colorTSUs - depthTSUs : depthTSUs - colorTSUs;
         uint64_t timestampUs = 0;
 
@@ -1427,26 +1321,18 @@ vsdk::Camera::image_collection Orbbec::get_images(std::vector<std::string> filte
                                      << "color: " << colorTSUs << " depth: " << depthTSUs << ", diff: " << timeDiff << "us";
 
             // Throttled info-level logging
-            uint64_t lastTimestampLogTime = 0;
-            {
-                std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-                auto search = devices_by_serial().find(serial_number);
-                if (search != devices_by_serial().end()) {
-                    lastTimestampLogTime = search->second->lastTimestampLogTime;
-                }
-            }
+            const uint64_t lastTimestampLogTime =
+                device_->withLock([](Device::Locked& dev) { return dev.connected() ? dev.ob()->lastTimestampLogTime : 0; });
             uint64_t nowUs =
                 std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
             if (nowUs - lastTimestampLogTime > timestampWarningLogIntervalUs) {
                 VIAM_RESOURCE_LOG(warn) << "color and depth timestamps differ by " << timeDiff << "us, using older timestamp. "
                                         << "(This warning throttled to once per 60s; see debug for all occurrences)";
-                {
-                    std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-                    auto search = devices_by_serial().find(serial_number);
-                    if (search != devices_by_serial().end()) {
-                        search->second->lastTimestampLogTime = nowUs;
+                device_->withLock([nowUs](Device::Locked& dev) {
+                    if (dev.connected()) {
+                        dev.ob()->lastTimestampLogTime = nowUs;
                     }
-                }
+                });
             }
             // use the older of the two timestamps
             timestampUs = (colorTSUs > depthTSUs) ? depthTSUs : colorTSUs;
@@ -1473,21 +1359,14 @@ vsdk::ProtoStruct Orbbec::do_command(const vsdk::ProtoStruct& command) {
     bool call_get_properties = false;
     try {
         constexpr char firmware_key[] = "update_firmware";
-        std::string serial_number;
-        {
-            const std::lock_guard<std::mutex> lock(serial_number_mu_);
-            serial_number = serial_number_;
-        }
-        {
-            // note: under lock for the entire firmware update to ensure device can't be destructed.
-            const std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-            auto search = devices_by_serial().find(serial_number);
-            if (search == devices_by_serial().end()) {
+        // note: under lock for the entire firmware update to ensure device can't be destructed.
+        auto response = device_->withLock([&](Device::Locked& locked) -> std::optional<vsdk::ProtoStruct> {
+            if (!locked.connected()) {
                 VIAM_RESOURCE_LOG(error) << "[do_command] device is not connected";
                 return vsdk::ProtoStruct{{"error", std::string("device is not connected")}};
             }
 
-            std::unique_ptr<ViamOBDevice>& dev = search->second;
+            std::unique_ptr<ViamOBDevice>& dev = locked.ob();
             for (auto const& [key, value] : command) {
                 if (key == firmware_key) {
                     VIAM_RESOURCE_LOG(info) << "Received firmware update command";
@@ -1511,7 +1390,7 @@ vsdk::ProtoStruct Orbbec::do_command(const vsdk::ProtoStruct& command) {
                     try {
                         if (model_config_->firmware_url.has_value()) {
                             VIAM_RESOURCE_LOG(info) << "Updating device firmware from URL: " << model_config_->firmware_url.value();
-                            firmware::updateFirmware(dev, ob_ctx_, model_config_->firmware_url.value(), logger_);
+                            firmware::updateFirmware(dev, ctx_->ob(), model_config_->firmware_url.value(), logger_);
                         } else {
                             throw std::runtime_error("Firmware update not supported for this model");
                         }
@@ -1521,7 +1400,7 @@ vsdk::ProtoStruct Orbbec::do_command(const vsdk::ProtoStruct& command) {
                         buffer << "firmware update failed: " << e.what();
                         VIAM_RESOURCE_LOG(error) << buffer.str();
                         resp.emplace(firmware_key, buffer.str());
-                        dev->pipe->start(dev->config, frameCallback(serial_number));
+                        dev->pipe->start(dev->config, locked.frameCallback());
                         dev->started = true;
                     }
 // macOS has a bug where the device changed callback is not called on reboot, so user must manually reboot the device
@@ -1538,7 +1417,7 @@ vsdk::ProtoStruct Orbbec::do_command(const vsdk::ProtoStruct& command) {
                         return vsdk::ProtoStruct{{"error", "expected bool"}};
                     }
                     dev->dumpPCLFiles = value.get_unchecked<bool>();
-                    return {{"dump_pcl_files", dev->dumpPCLFiles}};
+                    return vsdk::ProtoStruct{{"dump_pcl_files", dev->dumpPCLFiles}};
                 } else if (key == "apply_post_process_depth_filters") {
                     return device_control::applyPostProcessDepthFilters(dev, value, key);
                 } else if (key == "get_recommended_post_process_depth_filters") {
@@ -1578,7 +1457,12 @@ vsdk::ProtoStruct Orbbec::do_command(const vsdk::ProtoStruct& command) {
                     return vsdk::ProtoStruct{{"error", "unknown command: " + key}};
                 }
             }
-        }  // unlock devices_by_serial_mu_
+            return std::nullopt;
+        });
+        if (response.has_value()) {
+            return *response;
+        }
+        // get_properties takes the device lock itself, so it has to run after withLock returns.
         if (call_get_properties) {
             VIAM_RESOURCE_LOG(info) << "[do_command] calling get_properties";
             auto const props = get_properties();
@@ -1613,11 +1497,6 @@ vsdk::ProtoStruct Orbbec::do_command(const vsdk::ProtoStruct& command) {
 vsdk::Camera::point_cloud Orbbec::get_point_cloud(std::string mime_type, const vsdk::ProtoStruct& extra) {
     try {
         VIAM_RESOURCE_LOG(debug) << "[get_point_cloud] start";
-        std::string serial_number;
-        {
-            const std::lock_guard<std::mutex> lock(serial_number_mu_);
-            serial_number = serial_number_;
-        }
 
         if (!model_config_.has_value()) {
             throw std::runtime_error("[get_point_cloud] model configuration is not set");
@@ -1625,22 +1504,17 @@ vsdk::Camera::point_cloud Orbbec::get_point_cloud(std::string mime_type, const v
         const OrbbecModelConfig& modelConfig = *model_config_;
         checkFirmwareVersion(firmware_version_, modelConfig.min_firmware_version, modelConfig.viam_model_suffix);
 
-        std::shared_ptr<ob::FrameSet> fs = nullptr;
-        {
-            std::lock_guard<std::mutex> lock(frame_set_by_serial_mu());
-            auto search = frame_set_by_serial().find(serial_number);
-            if (search == frame_set_by_serial().end()) {
-                throw std::invalid_argument("no frame yet");
-            }
-            fs = search->second;
+        const std::shared_ptr<ob::FrameSet> fs = device_->latestFrame();
+        if (fs == nullptr) {
+            throw std::invalid_argument("no frame yet");
         }
 
         std::shared_ptr<ob::Frame> color = fs->getFrame(OB_FRAME_COLOR);
         std::shared_ptr<ob::Frame> depth = fs->getFrame(OB_FRAME_DEPTH);
 
-        std::optional<DeviceFormat> const device_format_opt = configuredDeviceFormat(serial_number);
-        validateColorFrame(color, device_format_opt, modelConfig);
-        validateDepthFrame(depth, device_format_opt, modelConfig);
+        std::optional<DeviceFormat> const device_format_opt = configuredDeviceFormat(*device_);
+        validateColorFrame(*ctx_->playback(), color, device_format_opt, modelConfig);
+        validateDepthFrame(*ctx_->playback(), depth, device_format_opt, modelConfig);
 
         if (color->getData() == nullptr) {
             throw std::runtime_error("[get_point_cloud] color data is null");
@@ -1653,31 +1527,30 @@ vsdk::Camera::point_cloud Orbbec::get_point_cloud(std::string mime_type, const v
             throw std::runtime_error("[get_point_cloud] depth data is null");
         }
 
-        // NOTE: UNDER LOCK
-        std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-        auto search = devices_by_serial().find(serial_number);
-        if (search == devices_by_serial().end()) {
-            throw std::invalid_argument("device is not connected");
-        }
-
-        std::unique_ptr<ViamOBDevice>& my_dev = search->second;
-        if (!my_dev->started) {
-            throw std::invalid_argument("device is not started");
-        }
-
-        // If we have any post process depth filters configured, apply them now
-        if (my_dev->applyEnabledPostProcessDepthFilters && my_dev->postProcessDepthFilters.size() > 0) {
-            for (auto& filter : my_dev->postProcessDepthFilters) {
-                depth = filter->process(depth);
+        bool dumpPCLFiles = false;
+        const std::vector<unsigned char> data = device_->withLock([&](Device::Locked& dev) {
+            if (!dev.connected()) {
+                throw std::invalid_argument("device is not connected");
             }
-            fs->pushFrame(depth);
-        }
 
-        std::vector<unsigned char> data;
-        data = RGBPointsToPCD(my_dev->pointCloudFilter->process(my_dev->align->process(fs)), scale * mmToMeterMultiple);
+            std::unique_ptr<ViamOBDevice>& my_dev = dev.ob();
+            if (!my_dev->started) {
+                throw std::invalid_argument("device is not started");
+            }
 
-        // Write PCD to file if dumpPCLFiles is set
-        if (my_dev->dumpPCLFiles) {
+            // If we have any post process depth filters configured, apply them now
+            if (my_dev->applyEnabledPostProcessDepthFilters && my_dev->postProcessDepthFilters.size() > 0) {
+                for (auto& filter : my_dev->postProcessDepthFilters) {
+                    depth = filter->process(depth);
+                }
+                fs->pushFrame(depth);
+            }
+
+            dumpPCLFiles = my_dev->dumpPCLFiles;
+            return RGBPointsToPCD(my_dev->pointCloudFilter->process(my_dev->align->process(fs)), scale * mmToMeterMultiple);
+        });
+
+        if (dumpPCLFiles) {
             auto timestamp = getNowUs();
             // Get the path stored in the environment variable VIAM_MODULE_DATA
             // If the environment variable is not set, use the current working directory
@@ -1758,7 +1631,15 @@ std::unique_ptr<orbbec::ObResourceConfig> Orbbec::configure(vsdk::Dependencies c
 // RESOURCE END
 
 // ORBBEC SDK DEVICE REGISTRY START
-void registerDevice(std::string serialNumber, std::shared_ptr<ob::Device> dev) {
+DeviceRegistry::DeviceRegistry(std::shared_ptr<Playback> playback) : playback_(std::move(playback)) {}
+
+std::shared_ptr<Device> DeviceRegistry::find(const std::string& serial) {
+    const std::lock_guard<std::mutex> lock(mu_);
+    auto search = by_serial_.find(serial);
+    return search == by_serial_.end() ? nullptr : search->second;
+}
+
+std::shared_ptr<Device> DeviceRegistry::attach(const std::string& serialNumber, std::shared_ptr<ob::Device> dev) {
     VIAM_SDK_LOG(info) << "[registerDevice] Registering device " << serialNumber;
 
 #ifdef _WIN32
@@ -1770,17 +1651,21 @@ void registerDevice(std::string serialNumber, std::shared_ptr<ob::Device> dev) {
     }
 #endif
 
+    std::shared_ptr<Device> device;
     {
-        std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-        std::unique_ptr<ViamOBDevice> my_dev = std::make_unique<ViamOBDevice>();
-        my_dev->device = std::move(dev);
-        my_dev->serialNumber = serialNumber;
-        devices_by_serial()[serialNumber] = std::move(my_dev);
-        VIAM_SDK_LOG(info) << "[registerDevice] Successfully registered device " << serialNumber;
+        const std::lock_guard<std::mutex> lock(mu_);
+        std::shared_ptr<Device>& entry = by_serial_[serialNumber];
+        if (entry == nullptr) {
+            entry = std::make_shared<Device>(serialNumber, playback_);
+        }
+        device = entry;
     }
+    device->withLock([&](Device::Locked& locked) { locked.attach(std::move(dev)); });
+    VIAM_SDK_LOG(info) << "[registerDevice] Successfully registered device " << serialNumber;
+    return device;
 }
 
-void deviceChangedCallback(const std::shared_ptr<ob::DeviceList>& removedList, const std::shared_ptr<ob::DeviceList>& addedList) {
+void DeviceRegistry::onDeviceChanged(const std::shared_ptr<ob::DeviceList>& removedList, const std::shared_ptr<ob::DeviceList>& addedList) {
     try {
         uint32_t devCount = removedList->getCount();
         printDeviceList(removedList);
@@ -1788,16 +1673,13 @@ void deviceChangedCallback(const std::shared_ptr<ob::DeviceList>& removedList, c
             if (i == 0) {
                 VIAM_SDK_LOG(info) << " Devices Removed:\n";
             }
-            std::lock_guard<std::mutex> lock(devices_by_serial_mu());
             std::string serial_number = removedList->serialNumber(i);
-            auto search = devices_by_serial().find(serial_number);
-            if (search == devices_by_serial().end()) {
-                std::cerr << serial_number
-                          << "was in removedList of device change callback but not "
-                             "in devices_by_serial\n";
+            const std::shared_ptr<Device> device = find(serial_number);
+            if (device == nullptr) {
+                std::cerr << serial_number << "was in removedList of device change callback but was never registered\n";
                 continue;
             }
-            devices_by_serial().erase(search);
+            device->withLock([](Device::Locked& locked) { locked.detach(); });
         }
 
         devCount = addedList->getCount();
@@ -1808,23 +1690,19 @@ void deviceChangedCallback(const std::shared_ptr<ob::DeviceList>& removedList, c
             std::shared_ptr<ob::Device> dev = addedList->getDevice(i);
             std::shared_ptr<ob::DeviceInfo> info = dev->getDeviceInfo();
             printDeviceInfo(info);
-            registerDevice(info->getSerialNumber(), dev);
-            {
-                std::lock_guard<std::mutex> lock(serial_by_resource_mu());
-                for (auto& [resource_name, serial_number] : serial_by_resource()) {
-                    if (serial_number == info->getSerialNumber()) {
-                        // Determine model configuration
-                        std::optional<OrbbecModelConfig> modelConfig = OrbbecModelConfig::forDevice(info->name());
-                        if (!modelConfig.has_value()) {
-                            VIAM_SDK_LOG(error) << "Failed to determine model configuration for device " << serial_number;
-                            continue;
-                        }
-                        configureDevice(serial_number, modelConfig.value());
-                        startDevice(serial_number, modelConfig.value());
-                        serial_by_resource()[resource_name] = serial_number;
-                    }
+            const std::shared_ptr<Device> device = attach(info->getSerialNumber(), dev);
+            device->withLock([&](Device::Locked& locked) {
+                if (!locked.resourceConfig().has_value()) {
+                    return;
                 }
-            }
+                std::optional<OrbbecModelConfig> modelConfig = OrbbecModelConfig::forDevice(info->name());
+                if (!modelConfig.has_value()) {
+                    VIAM_SDK_LOG(error) << "Failed to determine model configuration for device " << device->serial();
+                    return;
+                }
+                locked.configure(modelConfig.value(), *locked.resourceConfig());
+                locked.start();
+            });
         }
     } catch (ob::Error& e) {
         VIAM_SDK_LOG(error) << "setDeviceChangedCallback\n"
@@ -1833,72 +1711,115 @@ void deviceChangedCallback(const std::shared_ptr<ob::DeviceList>& removedList, c
     }
 }
 
-namespace {
-std::shared_ptr<ob::PlaybackDevice> playbackDevice;
-std::thread playbackLoopThread;
-std::atomic<bool> playbackLoopShouldExit{false};
-
-// A recording stops at its end, and seeking back to the start does not resume it, so restart the
-// pipeline to keep frames coming.
-void playbackLoop(const std::string& serialNumber) {
-    while (!playbackLoopShouldExit) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        if (!playbackStopped().exchange(false)) {
-            continue;
-        }
-        try {
-            std::lock_guard<std::mutex> lock(devices_by_serial_mu());
-            auto search = devices_by_serial().find(serialNumber);
-            if (search == devices_by_serial().end() || !search->second->started) {
-                continue;
-            }
-            search->second->pipe->stop();
-            search->second->pipe->start(search->second->config, frameCallback(serialNumber));
-        } catch (ob::Error& e) {
-            VIAM_SDK_LOG(error) << "[playback] failed to restart the recording: " << e.what();
-        }
-    }
+Playback::~Playback() {
+    stopLoop();
 }
 
-void registerPlaybackDevice(const std::string& bagPath) {
-    playbackDevice = std::make_shared<ob::PlaybackDevice>(bagPath);
-    const std::string serialNumber = playbackDevice->getDeviceInfo()->getSerialNumber();
-    playbackMode() = true;
-    playbackDevice->setPlaybackStatusChangeCallback([](OBPlaybackStatus status) {
+std::shared_ptr<ob::PlaybackDevice> Playback::open(const std::string& bagPath) {
+    device_ = std::make_shared<ob::PlaybackDevice>(bagPath);
+    enabled_ = true;
+    device_->setPlaybackStatusChangeCallback([this](OBPlaybackStatus status) {
         if (status == OB_PLAYBACK_STOPPED) {
-            playbackStopped() = true;
+            stopped_ = true;
         }
     });
-    registerDevice(serialNumber, playbackDevice);
-    playbackLoopThread = std::thread(playbackLoop, serialNumber);
+    return device_;
+}
+
+// A recording stops at its end, and seeking back to the start does not resume it, so the pipeline
+// has to be restarted to keep frames coming.
+void Playback::startLoop(std::function<void()> restart) {
+    loop_thread_ = std::thread([this, restart = std::move(restart)] {
+        while (!loop_should_exit_) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            if (!stopped_.exchange(false)) {
+                continue;
+            }
+            try {
+                restart();
+            } catch (ob::Error& e) {
+                VIAM_SDK_LOG(error) << "[playback] failed to restart the recording: " << e.what();
+            }
+        }
+    });
+}
+
+void Playback::stopLoop() {
+    loop_should_exit_ = true;
+    if (loop_thread_.joinable()) {
+        loop_thread_.join();
+    }
+    device_.reset();
+}
+
+ModuleContext::ModuleContext(std::shared_ptr<ob::Context> ob)
+    : ob_(std::move(ob)), playback_(std::make_shared<Playback>()), devices_(std::make_shared<DeviceRegistry>(playback_)) {}
+
+ModuleContext::~ModuleContext() {
+    playback_->stopLoop();
+}
+
+const std::shared_ptr<ob::Context>& ModuleContext::ob() const {
+    return ob_;
+}
+
+const std::shared_ptr<Playback>& ModuleContext::playback() const {
+    return playback_;
+}
+
+DeviceRegistry& ModuleContext::devices() {
+    return *devices_;
+}
+
+namespace {
+
+void servePlayback(Playback& playback, DeviceRegistry& devices, const std::string& bagPath) {
+    const std::shared_ptr<ob::PlaybackDevice> recording = playback.open(bagPath);
+    const std::string serialNumber = recording->getDeviceInfo()->getSerialNumber();
+    const std::shared_ptr<Device> device = devices.attach(serialNumber, recording);
+    // Weak, because the Device holds the Playback that owns this loop.
+    playback.startLoop([weakDevice = std::weak_ptr<Device>(device)] {
+        const std::shared_ptr<Device> device = weakDevice.lock();
+        if (device == nullptr) {
+            return;
+        }
+        device->withLock([](Device::Locked& locked) {
+            if (!locked.connected() || !locked.ob()->started) {
+                return;
+            }
+            locked.ob()->pipe->stop();
+            locked.ob()->pipe->start(locked.ob()->config, locked.frameCallback());
+        });
+    });
     VIAM_SDK_LOG(warn) << "[playback] VIAM_ORBBEC_PLAYBACK_BAG is set: serving recording " << bagPath << " as device " << serialNumber;
 }
+
 }  // namespace
 
-void stopPlayback() {
-    playbackLoopShouldExit = true;
-    if (playbackLoopThread.joinable()) {
-        playbackLoopThread.join();
-    }
-    playbackDevice.reset();
-}
-
-void startOrbbecSDK(ob::Context& ctx) {
+void ModuleContext::start() {
     // With a recording, skip camera discovery so a connected camera can't replace it.
     if (const char* bagPath = std::getenv("VIAM_ORBBEC_PLAYBACK_BAG"); bagPath != nullptr && *bagPath != '\0') {
         try {
-            registerPlaybackDevice(bagPath);
+            servePlayback(*playback_, *devices_, bagPath);
         } catch (ob::Error& e) {
             VIAM_SDK_LOG(error) << "[playback] failed to open recording " << bagPath << ": " << e.what();
         }
         return;
     }
 
-    ctx.setDeviceChangedCallback(deviceChangedCallback);
+    // Weak, because the ob::Context holding this callback is shared with the discovery service and
+    // can outlive the registry.
+    ob_->setDeviceChangedCallback(
+        [weakDevices = std::weak_ptr<DeviceRegistry>(devices_)](const std::shared_ptr<ob::DeviceList>& removedList,
+                                                                const std::shared_ptr<ob::DeviceList>& addedList) {
+            if (const std::shared_ptr<DeviceRegistry> devices = weakDevices.lock()) {
+                devices->onDeviceChanged(removedList, addedList);
+            }
+        });
 
     // Enable network device enumeration for Ethernet cameras (like Gemini 335Le)
     try {
-        ctx.enableNetDeviceEnumeration(true);
+        ob_->enableNetDeviceEnumeration(true);
         VIAM_SDK_LOG(info) << "Enabled network device enumeration for Ethernet cameras";
     } catch (ob::Error& e) {
         VIAM_SDK_LOG(warn) << "Failed to enable network device enumeration: " << e.what();
@@ -1908,7 +1829,7 @@ void startOrbbecSDK(ob::Context& ctx) {
 
     try {
         // Use SDK's native device discovery (works for both USB and network devices)
-        std::shared_ptr<ob::DeviceList> devList = ctx.queryDeviceList();
+        std::shared_ptr<ob::DeviceList> devList = ob_->queryDeviceList();
         uint32_t devCount = devList->getCount();
 
         if (devCount == 0) {
@@ -1938,7 +1859,7 @@ void startOrbbecSDK(ob::Context& ctx) {
                 if (!serialNumber.empty()) {
                     try {
                         std::shared_ptr<ob::Device> dev = devList->getDevice(i);
-                        registerDevice(serialNumber, dev);
+                        devices_->attach(serialNumber, dev);
                         VIAM_SDK_LOG(info) << "Successfully registered device " << serialNumber;
                     } catch (ob::Error& devError) {
                         VIAM_SDK_LOG(warn) << "Failed to create device for " << serialNumber << ": " << devError.what();

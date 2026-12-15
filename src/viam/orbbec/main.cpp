@@ -12,7 +12,7 @@
 
 namespace vsdk = ::viam::sdk;
 
-std::vector<std::shared_ptr<vsdk::ModelRegistration>> create_all_model_registrations(const std::shared_ptr<ob::Context>& ctx) {
+std::vector<std::shared_ptr<vsdk::ModelRegistration>> create_all_model_registrations(const std::shared_ptr<orbbec::ModuleContext>& ctx) {
     std::vector<std::shared_ptr<vsdk::ModelRegistration>> registrations;
 
     registrations.push_back(std::make_shared<vsdk::ModelRegistration>(
@@ -34,7 +34,7 @@ std::vector<std::shared_ptr<vsdk::ModelRegistration>> create_all_model_registrat
         std::make_shared<vsdk::ModelRegistration>(vsdk::API::get<vsdk::Discovery>(),
                                                   discovery::OrbbecDiscovery::model,
                                                   [ctx](const vsdk::Dependencies& deps, const vsdk::ResourceConfig& config) {
-                                                      return std::make_unique<discovery::OrbbecDiscovery>(deps, config, ctx);
+                                                      return std::make_unique<discovery::OrbbecDiscovery>(deps, config, ctx->ob());
                                                   }));
 
     // Return the registrations
@@ -47,19 +47,23 @@ int serve(int argc, char** argv) try {
     // all Viam C++ SDK objects are destroyed.
     vsdk::Instance inst;
 
-    auto ctx = std::make_shared<ob::Context>();
+    auto ob_ctx = std::make_shared<ob::Context>();
     for (size_t i = 0; i < argc; i++) {
         if (std::string(argv[i]) == "--log-level=debug") {
-            ctx->setLoggerSeverity(OB_LOG_SEVERITY_DEBUG);
+            ob_ctx->setLoggerSeverity(OB_LOG_SEVERITY_DEBUG);
         }
     }
 
-    orbbec::startOrbbecSDK(*ctx);
+    auto ctx = std::make_shared<orbbec::ModuleContext>(std::move(ob_ctx));
+    ctx->start();
+    // The model registrations keep ctx alive until the SDK Instance is destroyed, which is too late
+    // for the playback thread: it logs through the SDK.
     struct PlaybackGuard {
+        std::shared_ptr<orbbec::Playback> playback;
         ~PlaybackGuard() {
-            orbbec::stopPlayback();
+            playback->stopLoop();
         }
-    } playbackGuard;
+    } playbackGuard{ctx->playback()};
     auto module_service = std::make_shared<vsdk::ModuleService>(argc, argv, create_all_model_registrations(ctx));
     module_service->serve();
 
