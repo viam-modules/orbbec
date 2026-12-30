@@ -94,23 +94,23 @@ const OrbbecModelConfig GEMINI_335LE_CONFIG{
 const OrbbecModelConfig GEMINI_335_CONFIG{
     {"Orbbec Gemini 335"},  // model_names
     "gemini_335",           // viam_model_suffix
-    {1280, 720},            // default_color_resolution
-    {848, 480},             // default_depth_resolution
+    // The camera only aligns depth to color in hardware at 640x480 and 640x360, so we default to
+    // the one of those two with the wider field of view. Without hardware alignment and without
+    // a sensors config, get_images returns depth that is not aligned to color.
+    {640, 360},  // default_color_resolution
+    {640, 360},  // default_depth_resolution
     // We leave the firmware url empty because the only Gemini 330 series image we have flashed is
     // on a 335Le, and we do not know that the same file is right for the USB camera.
     std::nullopt,  // firmware_url
-    // We have not found a firmware the module fails on, so every version passes the check.
-    "0.0.0",                                                            // min_firmware_version
-    {{{1280, 800}, {{1280, 800}, {640, 400}}},                          // Supported resolutions, 16:10 aspect ratio
-     {{1280, 720}, {{1280, 720}, {848, 480}, {640, 480}, {640, 360}}},  // 16:9 color
-     {{848, 480}, {{848, 480}, {640, 480}, {640, 360}}},                // 16:9 color
-     {{640, 480}, {{640, 480}}},                                        // 4:3 aspect ratio
-     {{640, 400}, {{640, 400}}},                                        // 16:10 aspect ratio
-     {{640, 360}, {{640, 360}}}},                                       // 16:9 aspect ratio
-    {"MJPG"},                                                           // supported_color_formats
-    {"Y16"},                                                            // supported_depth_formats
-    "MJPG",                                                             // default_color_format
-    "Y16",                                                              // default_depth_format
+    // 1.5.55 is the only firmware we have run. We do not know of an older one that fails, so
+    // every version passes the check.
+    "0.0.0",  // min_firmware_version
+    // These are the pairs we have run on a camera. The first two rows are aligned in software.
+    {{{1280, 720}, {{1280, 720}}}, {{848, 480}, {{848, 480}}}, {{640, 480}, {{640, 480}}}, {{640, 360}, {{640, 360}}}},
+    {"MJPG"},  // supported_color_formats
+    {"Y16"},   // supported_depth_formats
+    "MJPG",    // default_color_format
+    "Y16",     // default_depth_format
     // Body measures 90 x 25 x 30mm.
     {90.00, 25.00, 30.00},  // body_box
     // x: the two IR modules straddle the body symmetrically (50mm baseline), putting the body

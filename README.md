@@ -136,13 +136,13 @@ The following attribute template can be used to configure this model:
   "serial_number": "CP0CB53002Y5",
   "sensors": {
     "depth": {
-      "height": 480,
-      "width": 848,
+      "height": 360,
+      "width": 640,
       "format": "Y16"
     },
     "color": {
-      "width": 1280,
-      "height": 720,
+      "width": 640,
+      "height": 360,
       "format": "MJPG"
     }
   }
@@ -162,12 +162,14 @@ The `sensor` attributes and formats are the same as for the Gemini 335Le.
 #### `width`/`height` available combinations
 | Color | Depth |
 |-------|-------|
-| `1280X800` | `1280X800`, `640X400` |
-| `1280X720` | `1280X720`, `848X480`, `640X480`, `640X360` |
-| `848X480` | `848X480`, `640X480`, `640X360` |
+| `1280X720` | `1280X720` |
+| `848X480` | `848X480` |
 | `640X480` | `640X480` |
-| `640X400` | `640X400` |
 | `640X360` | `640X360` |
+
+The camera aligns depth to color in hardware at `640X480` and `640X360` only. The other pairs are aligned in software, which costs CPU on the host. Without `sensors` the module uses `640X360` for both.
+
+Tested with firmware 1.5.55.
 
 The module does not update the firmware of this model, so `update_firmware` returns an error for it.
 
