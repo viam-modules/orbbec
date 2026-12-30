@@ -29,6 +29,13 @@ std::vector<std::shared_ptr<vsdk::ModelRegistration>> create_all_model_registrat
             return std::make_unique<orbbec::Orbbec>(deps, config, ctx);
         },
         orbbec::Orbbec::validateGemini335Le));
+    registrations.push_back(std::make_shared<vsdk::ModelRegistration>(
+        vsdk::API::get<vsdk::Camera>(),
+        orbbec::Orbbec::model_gemini_335,
+        [ctx](const vsdk::Dependencies& deps, const vsdk::ResourceConfig& config) {
+            return std::make_unique<orbbec::Orbbec>(deps, config, ctx);
+        },
+        orbbec::Orbbec::validateGemini335));
 
     registrations.push_back(
         std::make_shared<vsdk::ModelRegistration>(vsdk::API::get<vsdk::Discovery>(),

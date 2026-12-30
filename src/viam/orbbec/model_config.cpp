@@ -25,6 +25,8 @@ namespace orbbec {
 // The body_box / body_box_pose values are derived from the vendor mechanical drawings:
 //   Astra 2:      https://d1cd332k3pgc17.cloudfront.net/wp-content/uploads/2023/04/ORBBEC_Datasheet_Astra-2_V1.1.pdf
 //   Gemini 335Le: https://new-orbbec3d-s3.s3.amazonaws.com/wp-content/uploads/2025/03/24023151/Orbbec-Gemini-335Le-Datasheet-V1-2.pdf
+//   Gemini 335:   sensor positions from Orbbec's URDF,
+//                 https://github.com/orbbec/OrbbecSDK_ROS2/blob/v2-main/orbbec_description/urdf/gemini_335_336.urdf.xacro
 // Both use the optical frame convention the Gemini 335Le datasheet spells out in section 4.8:
 // +X to the right, +Y down, +Z out of the lens.
 //
@@ -89,8 +91,40 @@ const OrbbecModelConfig GEMINI_335LE_CONFIG{
     {{23.75, 0.00, -21.52}}  // body_box_pose
 };
 
+const OrbbecModelConfig GEMINI_335_CONFIG{
+    {"Orbbec Gemini 335"},  // model_names
+    "gemini_335",           // viam_model_suffix
+    {1280, 720},            // default_color_resolution
+    {848, 480},             // default_depth_resolution
+    // We leave the firmware url empty because the only Gemini 330 series image we have flashed is
+    // on a 335Le, and we do not know that the same file is right for the USB camera.
+    std::nullopt,  // firmware_url
+    // We have not found a firmware the module fails on, so every version passes the check.
+    "0.0.0",                                                            // min_firmware_version
+    {{{1280, 800}, {{1280, 800}, {640, 400}}},                          // Supported resolutions, 16:10 aspect ratio
+     {{1280, 720}, {{1280, 720}, {848, 480}, {640, 480}, {640, 360}}},  // 16:9 color
+     {{848, 480}, {{848, 480}, {640, 480}, {640, 360}}},                // 16:9 color
+     {{640, 480}, {{640, 480}}},                                        // 4:3 aspect ratio
+     {{640, 400}, {{640, 400}}},                                        // 16:10 aspect ratio
+     {{640, 360}, {{640, 360}}}},                                       // 16:9 aspect ratio
+    {"MJPG"},                                                           // supported_color_formats
+    {"Y16"},                                                            // supported_depth_formats
+    "MJPG",                                                             // default_color_format
+    "Y16",                                                              // default_depth_format
+    // Body measures 90 x 25 x 30mm.
+    {90.00, 25.00, 30.00},  // body_box
+    // x: the two IR modules straddle the body symmetrically (50mm baseline), putting the body
+    //    center 25.00mm from the left IR module. The URDF puts RGB 14.00mm from the left IR
+    //    module, so the body center is 11.00mm towards the right IR module from RGB.
+    // y: the URDF puts all three modules on one horizontal line, which we take to be the body's
+    //    centerline.
+    // z: assumes the optical center lies on the front glass, as for the Astra 2, so this is out
+    //    by however far the sensor sits behind the glass.
+    {{11.00, 0.00, -15.00}}  // body_box_pose
+};
+
 namespace {
-const std::vector<OrbbecModelConfig> all_model_configs = {ASTRA2_CONFIG, GEMINI_335LE_CONFIG};
+const std::vector<OrbbecModelConfig> all_model_configs = {ASTRA2_CONFIG, GEMINI_335LE_CONFIG, GEMINI_335_CONFIG};
 }  // namespace
 
 std::optional<OrbbecModelConfig> OrbbecModelConfig::forDevice(const std::string& device_name) {

@@ -15,8 +15,8 @@
 namespace orbbec {
 
 struct OrbbecModelConfig {
-    std::unordered_set<std::string> model_names;  // "Astra 2" or "Gemini 335Le"
-    std::string viam_model_suffix;                // "astra2" or "gemini_335le"
+    std::unordered_set<std::string> model_names;  // "Astra 2", "Gemini 335Le" or "Gemini 335"
+    std::string viam_model_suffix;                // "astra2", "gemini_335le" or "gemini_335"
     Resolution default_color_resolution;
     Resolution default_depth_resolution;
     std::optional<std::string> firmware_url;
@@ -43,5 +43,6 @@ struct OrbbecModelConfig {
 
 extern const OrbbecModelConfig ASTRA2_CONFIG;
 extern const OrbbecModelConfig GEMINI_335LE_CONFIG;
+extern const OrbbecModelConfig GEMINI_335_CONFIG;
 
 }  // namespace orbbec

@@ -30,9 +30,11 @@ class Orbbec final : public viam::sdk::Camera {
     std::vector<viam::sdk::GeometryConfig> get_geometries(const viam::sdk::ProtoStruct& extra) override;
     static std::vector<std::string> validateAstra2(viam::sdk::ResourceConfig const& cfg);
     static std::vector<std::string> validateGemini335Le(viam::sdk::ResourceConfig const& cfg);
+    static std::vector<std::string> validateGemini335(viam::sdk::ResourceConfig const& cfg);
     static std::vector<std::string> validateOrbbecModel(viam::sdk::ResourceConfig const& cfg, OrbbecModelConfig const& modelConfig);
     static const viam::sdk::Model model_astra2;
     static const viam::sdk::Model model_gemini_335le;
+    static const viam::sdk::Model model_gemini_335;
 
    private:
     std::shared_ptr<ob::Context> ob_ctx_;
