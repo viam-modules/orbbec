@@ -122,6 +122,57 @@ The following attributes are available for the Gemini 335Le model:
 | `640X480` | `640X480` |
 
 
+## Model viam:orbbec:gemini_335
+
+[Official Orbbec Gemini 335 Camera Webpage](https://www.orbbec.com/products/stereo-vision-camera/gemini-335/).
+
+This is the USB camera. The Ethernet version is the Gemini 335Le above.
+
+### Configuration
+The following attribute template can be used to configure this model:
+
+```json
+{
+  "serial_number": "CP0CB53002Y5",
+  "sensors": {
+    "depth": {
+      "height": 360,
+      "width": 640,
+      "format": "Y16"
+    },
+    "color": {
+      "width": 640,
+      "height": 360,
+      "format": "MJPG"
+    }
+  }
+}
+```
+#### Configuration Attributes
+
+The following attributes are available for the Gemini 335 model:
+
+| Name          | Type   | Inclusion | Description                |
+|---------------|--------|-----------|----------------------------|
+| `serial_number` | string | **Required** | The serial number of the specific Orbbec camera to use. This number is printed on the device. The serial number of each plugged-in and available orbbec camera will be logged on module startup.  |
+|`sensors` | struct | **Optional** | The configuration of the color and depth sensors. If set, it must contain both `color` and `depth`, each with all of the `sensor` attributes below. |
+
+The `sensor` attributes and formats are the same as for the Gemini 335Le.
+
+#### `width`/`height` available combinations
+| Color | Depth |
+|-------|-------|
+| `1280X720` | `1280X720` |
+| `848X480` | `848X480` |
+| `640X480` | `640X480` |
+| `640X360` | `640X360` |
+
+The camera aligns depth to color in hardware at `640X480` and `640X360` only. The other pairs are aligned in software, which costs CPU on the host. Without `sensors` the module uses `640X360` for both.
+
+Tested with firmware 1.5.55.
+
+The module does not update the firmware of this model, so `update_firmware` returns an error for it.
+
 ## `get_images` Source Names
 
 `get_images` supports two source names for use with `filter_source_names`:

@@ -58,6 +58,7 @@ namespace vsdk = ::viam::sdk;
 
 const vsdk::Model Orbbec::model_astra2("viam", "orbbec", "astra2");
 const vsdk::Model Orbbec::model_gemini_335le("viam", "orbbec", "gemini_335le");
+const vsdk::Model Orbbec::model_gemini_335("viam", "orbbec", "gemini_335");
 
 // CONSTANTS BEGIN
 
@@ -1077,6 +1078,10 @@ std::vector<std::string> Orbbec::validateGemini335Le(vsdk::ResourceConfig const&
 #else
     return validateOrbbecModel(cfg, GEMINI_335LE_CONFIG);
 #endif
+}
+
+std::vector<std::string> Orbbec::validateGemini335(vsdk::ResourceConfig const& cfg) {
+    return validateOrbbecModel(cfg, GEMINI_335_CONFIG);
 }
 
 std::string getSerialNumber(const vsdk::ResourceConfig& cfg) {
